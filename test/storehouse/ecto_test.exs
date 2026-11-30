@@ -292,7 +292,6 @@ defmodule Storehouse.EctoTest do
       |> changeset(%{name: "Old"}, upload("small.png"))
       |> then(&Storehouse.Ecto.insert(Repo, &1))
 
-    # A file saved before files had metadata: its map without the key.
     case StorehouseTest.DB.adapter() do
       Ecto.Adapters.Postgres ->
         Repo.query!("UPDATE storehouse_users SET avatar = avatar - 'metadata' WHERE id = $1", [

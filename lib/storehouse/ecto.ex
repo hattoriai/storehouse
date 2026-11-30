@@ -545,9 +545,7 @@ if Code.ensure_loaded?(Ecto.Changeset) do
     end
 
     @doc false
-    # The query's rows locked until the transaction ends. SQLite locks no
-    # row: its transaction takes the database's write lock as it begins
-    # (`locking_transaction/3`), which holds them as well.
+    # SQLite has no FOR UPDATE: locking_transaction/3 takes its write lock.
     def for_update(query, repo) do
       if repo.__adapter__() == Ecto.Adapters.SQLite3,
         do: query,
@@ -555,9 +553,8 @@ if Code.ensure_loaded?(Ecto.Changeset) do
     end
 
     @doc false
-    # A transaction that reads rows `for_update/2` locks, then writes them.
-    # On SQLite it is IMMEDIATE: it waits for the write lock as it begins,
-    # where one that read first would fail (SQLITE_BUSY) once another wrote.
+    # IMMEDIATE on SQLite: a deferred transaction that reads, then writes,
+    # fails with SQLITE_BUSY when another wrote first, instead of waiting.
     def locking_transaction(repo, fun, opts \\ []) do
       if repo.__adapter__() == Ecto.Adapters.SQLite3,
         do: repo.transaction(fun, Keyword.put(opts, :mode, :immediate)),

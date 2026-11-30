@@ -66,9 +66,7 @@ if Code.ensure_loaded?(Ecto.Query) do
       end
     end
 
-    # The record's usages: those of other blobs let go, the new ones added.
-    # What is added is counted here, not by the database: MySQL counts a
-    # row `on_conflict: :nothing` left as it was.
+    # Counted here: MySQL reports a row on_conflict: :nothing kept as affected.
     defp replace(repo, table, type, id, ids) do
       wanted = dump(repo, ids)
 
@@ -221,8 +219,7 @@ if Code.ensure_loaded?(Ecto.Query) do
       Enum.reject(ids, &(&1 in found))
     end
 
-    # A blob's id as the database keeps it: 16 bytes in PostgreSQL and
-    # MySQL, its text in SQLite.
+    # 16 bytes in PostgreSQL and MySQL, text in SQLite.
     defp dump(repo, ids), do: Enum.map(ids, &dump!(repo, &1))
 
     defp dump!(repo, id) do
