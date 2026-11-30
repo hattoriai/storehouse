@@ -31,6 +31,103 @@ defmodule Storehouse.BatchTest do
     end
   end
 
+  # The memory store, slow to read a file's head: as a bucket is, far away.
+  defmodule Slow do
+    @moduledoc false
+    alias Storehouse.Memory
+
+    for {name, arity} <- [
+          put: 3,
+          url: 1,
+          delete: 1,
+          checksum: 1,
+          head: 1,
+          read_range: 3
+        ],
+        args = Macro.generate_arguments(arity, __MODULE__) do
+      def unquote(name)(unquote_splicing(args)), do: Memory.unquote(name)(unquote_splicing(args))
+    end
+
+    def read_head(key, bytes) do
+      Process.sleep(300)
+      Memory.read_head(key, bytes)
+    end
+  end
+
+  describe "a batch at once" do
+    test "its files are read from the store at once, then checked in their order" do
+      bodies = for n <- 1..8, do: @small <> <<n>>
+      items = for {body, n} <- Enum.with_index(bodies), do: item("s#{n}.png", body, "image/png")
+      {:ok, results} = presign(items, adapter: Memory)
+      sent = send_all(results, bodies)
+
+      {micros, {:ok, registered}} = :timer.tc(fn -> register(sent, adapter: Slow) end)
+
+      assert length(registered) == 8 and Enum.all?(registered, &match?({:ok, _}, &1))
+      # Eight reads of 300 ms each, at once: not 2.4 seconds one after the other.
+      assert micros < 1_500_000
+    end
+
+    test ":existing_many is asked once for the batch's checksums, to presign and to register" do
+      test = self()
+
+      {:ok, [{:ok, had_upload}]} =
+        presign([item("had.jpg", @harbour, "image/jpeg")], adapter: Memory)
+
+      [had_item] = send_all([{:ok, had_upload}], [@harbour])
+      {:ok, [{:ok, had}]} = register([had_item], adapter: Memory)
+
+      existing_many = fn checksums ->
+        send(test, {:asked, Enum.sort(checksums)})
+        if had.checksum in checksums, do: %{had.checksum => had}, else: %{}
+      end
+
+      items = [
+        Map.put(item("again.jpg", @harbour, "image/jpeg"), "checksum", sum(@harbour)),
+        Map.put(item("new.png", @small, "image/png"), "checksum", sum(@small))
+      ]
+
+      assert {:ok, [{:existing, ^had}, {:ok, upload}]} =
+               presign(items, adapter: Memory, existing_many: existing_many)
+
+      assert_received {:asked, asked}
+      assert asked == Enum.sort([sum(@harbour), sum(@small)])
+      refute_received {:asked, _again}
+
+      [sent] = send_all([{:ok, upload}], [@small])
+
+      assert {:ok, [{:ok, %{checksum: checksum}}]} =
+               register([sent], adapter: Memory, existing_many: existing_many)
+
+      assert_received {:asked, [^checksum]}
+      refute_received {:asked, _again}
+    end
+
+    test "the plugs take :existing_many as a function of the conn" do
+      test = self()
+
+      existing_many = fn conn, checksums ->
+        send(test, {:asked, conn.method, checksums})
+        %{}
+      end
+
+      opts = Presign.init(adapter: Memory, secret: @secret, existing_many: existing_many)
+
+      body = %{
+        "uploads" => [Map.put(item("a.png", @small, "image/png"), "checksum", sum(@small))]
+      }
+
+      conn =
+        conn(:post, "/", Storehouse.JSON.encode!(body))
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+        |> Presign.call(opts)
+
+      assert conn.status == 200
+      assert_received {:asked, "POST", [checksum]}
+      assert checksum == sum(@small)
+    end
+  end
+
   describe "presign/2" do
     test "one result per item, in order, some refused and the others signed" do
       items = [

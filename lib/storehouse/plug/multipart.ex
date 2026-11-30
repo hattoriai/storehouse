@@ -44,7 +44,7 @@ defmodule Storehouse.Plug.Multipart do
 
   ## Options
 
-    * `:owner`, `:room`, `:existing` - functions of the conn, as for
+    * `:owner`, `:room`, `:existing`, `:existing_many` - functions of the conn, as for
       `Storehouse.Plug.Presign`.
     * the options of `Storehouse.presign_multipart/4` and
       `Storehouse.complete_multipart/4` (`:accept`, `:max_bytes`,

@@ -990,7 +990,7 @@ defmodule Storehouse do
          true <- (is_nil(opts[:owner]) or owns?(opts[:owner], key)) || {:error, :not_owner},
          {:ok, metadata} <- initial_metadata(opts),
          :ok <- supported(adapter, :read_head, 2),
-         {:ok, head, size} <- adapter.read_head(key, Check.head_size()),
+         {:ok, head, size} <- read_head(adapter, key, opts),
          # The size the browser declared is a claim: the store says.
          :ok <- discarded(fits(size, opts[:room]), adapter, key),
          {:ok, description} <-
@@ -1003,7 +1003,7 @@ defmodule Storehouse do
         bytes: description.bytes,
         width: description.width,
         height: description.height,
-        checksum: stored_checksum(adapter, key),
+        checksum: stored_checksum(adapter, key, opts),
         metadata: metadata
       }
 
@@ -1016,6 +1016,36 @@ defmodule Storehouse do
 
   defp discarded(:ok, _adapter, _key), do: :ok
   defp discarded(error, adapter, key), do: discard(adapter, key, error)
+
+  # The file's first bytes and its size, read once: read before, for a
+  # batch whose files are read at once (`Storehouse.Batch`), or now.
+  defp read_head(adapter, key, opts) do
+    case opts[:inspected] do
+      %{^key => %{head: head}} -> head
+      _not_read -> adapter.read_head(key, Check.head_size())
+    end
+  end
+
+  @doc false
+  # What verify_upload/2 reads of the file at `key` from the store, read
+  # ahead: its head and its checksum.
+  def inspect_upload(key, opts) do
+    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+
+    head =
+      if supported(adapter, :read_head, 2) == :ok,
+        do: adapter.read_head(key, Check.head_size()),
+        else: {:error, :not_supported}
+
+    %{head: head, checksum: stored_checksum(adapter, key, [])}
+  end
+
+  defp stored_checksum(adapter, key, opts) do
+    case opts[:inspected] do
+      %{^key => %{checksum: checksum}} -> checksum
+      _not_read -> stored_checksum(adapter, key)
+    end
+  end
 
   defp stored_checksum(adapter, key) do
     with :ok <- supported(adapter, :checksum, 1),

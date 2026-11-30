@@ -7,7 +7,7 @@ defmodule Storehouse.Plug.Batch do
 
   alias Plug.Conn.Utils
 
-  @functions [:owner, :room, :existing]
+  @functions [:owner, :room, :existing, :existing_many]
 
   # Options already made (a server that calls init/1 again) are kept as
   # they are.
@@ -32,11 +32,18 @@ defmodule Storehouse.Plug.Batch do
         fun -> fn checksum -> fun.(conn, checksum) end
       end
 
+    existing_many =
+      case opts[:existing_many] do
+        nil -> nil
+        fun -> fn checksums -> fun.(conn, checksums) end
+      end
+
     opts[:batch]
     |> Keyword.put_new_lazy(:secret, fn -> conn.secret_key_base end)
     |> put_present(:owner, owner)
     |> put_present(:room, room)
     |> put_present(:existing, existing)
+    |> put_present(:existing_many, existing_many)
   end
 
   # The secret tokens are signed with: the endpoint's, or the option's.
