@@ -216,14 +216,16 @@ takes the memory of its metadata.
 steps = [
   # Before anything reads it: the steps after it read the edited file.
   {Storehouse.Analyzer.EditMetadata, strip: :gps, put: %{copyright: "© Ana Sousa"}},
-  MyApp.Analyzers.Exif
+  Storehouse.Analyzer.Exif
 ]
 
 Storehouse.store(upload.path, analyze: steps)
 ```
 
 `strip: {:keep, [:orientation, :copyright]}` keeps only the tags named
-and removes XMP, IPTC, comments and other text too. Other formats (HEIC,
+and removes XMP, IPTC, comments and other text too: put
+`Storehouse.Analyzer.Exif` before it to keep the camera's tags in the
+file's analysis. Other formats (HEIC,
 AVIF, TIFF) are skipped, and a file that cannot be read fails the step and
 is left as it was.
 

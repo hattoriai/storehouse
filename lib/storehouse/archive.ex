@@ -25,6 +25,10 @@ defmodule Storehouse.Archive do
 
     * `{:stored, key}` - a stored file, read a chunk at a time from
       `:adapter`, by the size the store gives.
+    * `{:stored, key, bytes}` - the same, of the size the app has kept
+      (a column of its records): `size/2` asks the store nothing, for an
+      export of thousands of files. A file not of that size stops the
+      archive, as one that changed does.
     * a binary.
     * `{:call, {module, function, args}}` - a function that gives the
       content, a binary or an enumerable of iodata, called as the archive
@@ -109,6 +113,7 @@ defmodule Storehouse.Archive do
           {String.t(),
            binary()
            | {:stored, Storehouse.Adapter.key()}
+           | {:stored, Storehouse.Adapter.key(), non_neg_integer()}
            | {:call, mfa()}
            | {:stream, Enumerable.t()}}
 
@@ -465,6 +470,12 @@ defmodule Storehouse.Archive do
       {:error, reason} ->
         {:error, {key, reason}}
     end
+  end
+
+  defp entry({name, {:stored, key, bytes}}, adapter, compression, opts)
+       when is_binary(key) and is_integer(bytes) and bytes >= 0 do
+    data = fn -> stored_data(name, key, bytes, adapter, opts) end
+    {:ok, new(name, bytes, type_of(name), compression, data)}
   end
 
   defp entry({name, binary}, _adapter, compression, _opts) when is_binary(binary),

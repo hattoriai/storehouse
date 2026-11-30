@@ -75,6 +75,11 @@ differently:
   `Storehouse.Local.Plug` takes no more; on S3, which cannot bound a `PUT`
   whose length it did not sign, `verify_upload/2` with the same
   `:max_bytes` deletes a larger file.
+- `Storehouse.Analyzer.Exif`: a JPEG's, PNG's or WebP's Exif tags (camera,
+  lens, exposure, dates, author), as JSON keeps them: text without the
+  NULs cameras pad it with, fractions as numbers. Never the location.
+- `Storehouse.Archive` takes `{:stored, key, bytes}`, a stored file of a
+  size the app has kept: `size/2` asks the store nothing for it.
 - `config :storehouse, tmp_dir:`: the directory of the files Storehouse
   writes to the app's disk for a while (an image analyzed or rendered,
   a download with `:analyze`), on a disk of its own for large files
