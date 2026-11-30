@@ -312,3 +312,154 @@ test("sends the page's CSRF token from its meta tag, unless the app gives one", 
     globalThis.fetch = realFetch;
   }
 });
+
+test("the files of one add are presigned together, however long each takes to hash", async () => {
+  const real = crypto.subtle.digest.bind(crypto.subtle);
+  Object.defineProperty(crypto.subtle, "digest", {
+    configurable: true,
+    value: async (algorithm, data) => {
+      await new Promise((r) => setTimeout(r, data.byteLength * 2));
+      return real(algorithm, data);
+    },
+  });
+
+  try {
+    const w = world();
+    const files = [5, 20, 40, 60, 90].map((n, i) => file(`f${i}.jpg`, "x".repeat(n)));
+    await Promise.all(queueOf(w).add(files).map((u) => u.result));
+    assert.equal(w.calls.presign.length, 1);
+    assert.equal(w.calls.presign[0].length, 5);
+  } finally {
+    Object.defineProperty(crypto.subtle, "digest", { configurable: true, value: real });
+  }
+});
+
+test("the queue as state: a snapshot that changes only when something does", async () => {
+  const w = world();
+  const queue = queueOf(w);
+  let told = 0;
+  const unsubscribe = queue.subscribe(() => told++);
+
+  const empty = queue.getSnapshot();
+  assert.deepEqual(empty, []);
+  assert.equal(queue.getSnapshot(), empty);
+
+  const [upload] = queue.add([file("a.jpg", "aaa")], { meta: { story: 7 } });
+  const first = queue.getSnapshot();
+  assert.notEqual(first, empty);
+  assert.equal(queue.getSnapshot(), first);
+  assert.ok(Object.isFrozen(first) && Object.isFrozen(first[0]));
+  assert.deepEqual([first[0].name, first[0].status, first[0].meta], ["a.jpg", "pending", { story: 7 }]);
+
+  await upload.result;
+  const done = queue.getSnapshot();
+  assert.equal(done[0].status, "registered");
+  assert.equal(done[0].fraction, 1);
+  assert.deepEqual(done[0].result, { status: "registered", value: { photo: "k/a.jpg" } });
+  assert.ok(told > 2);
+
+  queue.clear();
+  assert.deepEqual(queue.getSnapshot(), []);
+  unsubscribe();
+  const before = told;
+  queue.add(file("b.jpg", "bb"));
+  assert.equal(told, before);
+});
+
+test("an upload that failed is tried again with retry()", async () => {
+  const w = world({ putFails: 3 });
+  const queue = queueOf(w, { retries: 0 });
+  const upload = queue.add(file("a.jpg", "aaa"));
+
+  assert.deepEqual(await upload.result, { status: "error", error: "upload_failed" });
+  w.calls.put.length = 0;
+  const again = upload.retry();
+  // The second failure, then the third, then it goes.
+  assert.deepEqual(await again, { status: "error", error: "upload_failed" });
+  assert.deepEqual(await upload.retry(), { status: "error", error: "upload_failed" });
+  assert.deepEqual(await upload.retry(), { status: "registered", value: { photo: "k/a.jpg" } });
+  assert.equal(upload.retry(), upload.result);
+});
+
+test("a request to the app is tried again after a 5xx or a 429, after its Retry-After", async () => {
+  const w = world();
+  let refusals = 2;
+  const flaky = async (url, body) => {
+    if (url === "/presign" && refusals-- > 0)
+      throw Object.assign(new Error("busy"), { status: refusals ? 503 : 429, retryAfter: "0", code: "upload_failed" });
+    return w.fetch(url, body);
+  };
+
+  const upload = queueOf(w, { fetch: flaky }).add(file("a.jpg", "aaa"));
+  assert.deepEqual(await upload.result, { status: "registered", value: { photo: "k/a.jpg" } });
+  assert.equal(refusals, -1);
+
+  const refused = async () => {
+    throw Object.assign(new Error("no"), { status: 422, code: "invalid_item" });
+  };
+  assert.deepEqual(await queueOf(w, { fetch: refused }).add(file("b.jpg", "b")).result, {
+    status: "error",
+    error: "invalid_item",
+  });
+});
+
+test("meta goes with each file to presign and to register", async () => {
+  const w = world();
+  const queue = queueOf(w);
+  const [a, b] = queue.add([file("a.jpg", "aaa"), file("b.jpg", "bb")], { meta: (f) => ({ alt: f.name }) });
+  await Promise.all([a.result, b.result]);
+
+  const metas = (calls) => calls.flat().map((i) => i.meta).sort((x, y) => (x.alt < y.alt ? -1 : 1));
+  assert.deepEqual(metas(w.calls.presign), [{ alt: "a.jpg" }, { alt: "b.jpg" }]);
+  assert.deepEqual(metas(w.calls.register), [{ alt: "a.jpg" }, { alt: "b.jpg" }]);
+});
+
+test("a lone upload is registered at once, without waiting for others", async () => {
+  const w = world();
+  const queue = queueOf(w, { registerMaxWaitMs: 60_000 });
+  const started = Date.now();
+  await queue.add(file("a.jpg", "aaa")).result;
+  assert.ok(Date.now() - started < 2_000);
+});
+
+test("headers may be a function, asked at each request", async () => {
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push(init.headers.authorization);
+    const body = JSON.parse(init.body);
+    const uploads =
+      url === "/presign"
+        ? body.uploads.map((i) => ({ upload: { key: i.name, token: "t", method: "PUT", url: "x", headers: {} } }))
+        : body.uploads.map((i) => ({ photo: i.key }));
+    return new Response(JSON.stringify({ uploads }), { status: 200 });
+  };
+
+  try {
+    let n = 0;
+    const queue = createUploadQueue({
+      presignUrl: "/presign",
+      registerUrl: "/register",
+      checksum: false,
+      put: async () => {},
+      headers: () => ({ authorization: `Bearer ${++n}` }),
+    });
+    await queue.add(file("a.jpg", "aaa")).result;
+    assert.deepEqual(sent, ["Bearer 1", "Bearer 2"]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("an image's size from its header, turned as its EXIF says", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const fixture = async (name, type) => new File([await readFile(new URL(`../fixtures/${name}`, import.meta.url))], name, { type });
+  const { dimensions } = await import("../../priv/static/storehouse-client.mjs");
+
+  assert.deepEqual(await dimensions(await fixture("small.png", "image/png")), { width: 4, height: 3 });
+  assert.deepEqual(await dimensions(await fixture("small.gif", "image/gif")), { width: 5, height: 7 });
+  assert.deepEqual(await dimensions(await fixture("harbour.jpg", "image/jpeg")), { width: 1200, height: 800 });
+  assert.deepEqual(await dimensions(await fixture("turned.jpg", "image/jpeg")), { width: 6, height: 8 });
+  assert.deepEqual(await dimensions(await fixture("small.webp", "image/webp")), { width: 6, height: 2 });
+  assert.equal(await dimensions(file("notes.txt", "hi", "text/plain")), null);
+});

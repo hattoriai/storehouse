@@ -13,20 +13,24 @@ defmodule Storehouse.PackageTest do
   end
 
   test "every file it names, and every one it exports, is there" do
-    exported =
-      for {_path, targets} <- @package["exports"],
-          {_condition, file} <- targets,
-          do: file
+    exported = exported_files()
 
     for file <- @package["files"] ++ exported ++ [@package["main"], @package["module"]] do
       assert File.exists?(Path.join(@root, file)),
              "package.json names #{file}, which is not there"
     end
 
-    for {_path, targets} <- @package["exports"], {_condition, file} <- targets do
+    for file <- exported, file != "./package.json" do
       assert String.trim_leading(file, "./") in @package["files"],
              "#{file} is exported but not in files"
     end
+  end
+
+  defp exported_files do
+    for {_path, targets} <- @package["exports"],
+        file <- if(is_map(targets), do: Map.values(targets), else: [targets]),
+        uniq: true,
+        do: file
   end
 
   # A Phoenix app imports the JavaScript from deps/storehouse: the Hex

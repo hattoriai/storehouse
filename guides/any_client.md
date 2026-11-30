@@ -128,12 +128,12 @@ whole batch), and `upload_failed`. A body that is not a batch is a `400`.
 
 ## The JavaScript client
 
-`storehouse/client` (`@hattoriai/storehouse/client` from npm, beside the LiveView
-uploader) does the browser's part, with no dependencies:
+`@hattoriai/storehouse/client`, from npm (`storehouse/client` from the Hex
+package's files, in a Phoenix app's assets), does the browser's part, with
+no dependencies:
 
 ```javascript
-// In a Phoenix app; from npm, "@hattoriai/storehouse/client".
-import {createUploadQueue} from "storehouse/client"
+import {createUploadQueue} from "@hattoriai/storehouse/client"
 
 const queue = createUploadQueue({
   presignUrl: "/files/presign",
@@ -159,18 +159,58 @@ input.addEventListener("change", () => {
 - Each file's SHA-256 is read in a Web Worker (the page does not freeze
   on a large file), and sent with its presign: a file the app has comes
   back as `existing`, and is never uploaded.
-- The files added together are presigned in one request, sent to the
-  store four at a time (`concurrency`), each sent again after a network
-  error or the store's `5xx` (`retries`), and registered in batches: as
-  soon as ten are done (`registerBatchSize`), or 400 ms after the first
-  (`registerMaxWaitMs`).
+- The files of one `add` are presigned in one request, once all their
+  checksums are read, sent to the store four at a time (`concurrency`),
+  each sent again after a network error or the store's `5xx` (`retries`),
+  and registered in batches: as soon as ten are done
+  (`registerBatchSize`), 400 ms after the first (`registerMaxWaitMs`), or
+  at once when nothing else is on its way.
+- A request to the app that meets a network error, a `429` or a `5xx` is
+  tried again, after its `Retry-After` (`requestRetries`).
 - Each upload has its `result`, a promise of `{status, value}` or
   `{status: "error", error}` (the code), its progress from 0 to 1 (1 only
-  once the store has the file), and `cancel()`. `queue.on("registered", …)`
-  and the like follow them all.
+  once the store has the file), `cancel()`, and `retry()` after an error
+  or a cancel. `queue.on("registered", …)` and the like follow them all.
 
-Its types are in `storehouse-client.d.mts`. Give `fetch` and `put` of your
+`headers` may be a function, asked at each request: a token that changes.
+Its types are in `storehouse-client.d.mts`, with the app's JSON as type
+parameters (`createUploadQueue<Photo>(…)`). Give `fetch` and `put` of your
 own to send the requests another way.
+
+### What goes with each file
+
+`add(files, {meta})` gives each file's presign and register a `"meta"`
+(a value, or a function of the file): the story it is for, its alt text.
+`Storehouse.Plug.Register`'s `:then` of three arguments has the request's
+items with it, to save it with the record; it is the browser's, to check
+as any input.
+
+```javascript
+queue.add(input.files, {meta: {story: storyId}})
+```
+
+```elixir
+then: fn conn, results, items ->
+  for {result, item} <- Enum.zip(results, items),
+      do: MyApp.Photos.registered(conn, result, item["meta"])
+end
+```
+
+### The queue as state
+
+`queue.subscribe(fn)` tells `fn` of every change, and `queue.getSnapshot()`
+gives the uploads as frozen records (`id`, `name`, `size`, `status`,
+`fraction`, `key`, `meta`, `result`): the same array until one of them
+changes, for any framework's store. `queue.clear()` takes out the
+finished ones.
+
+```javascript
+// React
+const uploads = useSyncExternalStore(queue.subscribe, queue.getSnapshot)
+
+// Svelte
+const uploads = readable(queue.getSnapshot(), (set) => queue.subscribe(() => set(queue.getSnapshot())))
+```
 
 ### Very large files, in parts
 
