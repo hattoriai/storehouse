@@ -16,8 +16,8 @@ defmodule Storehouse.LibraryTest do
 
     Application.put_env(:storehouse, Storehouse.Local, root: root)
 
-    Repo.query!(
-      "TRUNCATE storehouse_usages, storehouse_blobs, storehouse_test_photo_usages, storehouse_test_photos, storehouse_stories"
+    StorehouseTest.DB.clear!(
+      ~w(storehouse_usages storehouse_blobs storehouse_test_photo_usages storehouse_test_photos storehouse_stories)
     )
 
     on_exit(fn ->

@@ -25,6 +25,11 @@ if Code.ensure_loaded?(Ecto.Migration) do
     Apps that keep their files in records' columns (`Storehouse.Ecto.File`)
     need neither.
 
+    It runs on PostgreSQL, MySQL (8.0.13 or later) and SQLite. On MySQL,
+    the columns that are indexed are `VARCHAR`s, as MySQL indexes no
+    `TEXT`: a key of up to 512 characters, and an owner, a record's type
+    and a record's id of up to 255.
+
     ## Options
 
       * `:blobs` and `:usages` - the tables' names. The defaults are
@@ -32,6 +37,11 @@ if Code.ensure_loaded?(Ecto.Migration) do
       * `:unique_checksum` - `false` lets an owner keep the same file twice.
         The default is `true`.
       * `:prefix` - the database schema (PostgreSQL's) of the tables.
+
+    ## Before 0.5
+
+    Tables made by an earlier version on PostgreSQL are as this one makes
+    them: there is nothing to migrate.
     """
 
     use Ecto.Migration
@@ -42,20 +52,21 @@ if Code.ensure_loaded?(Ecto.Migration) do
       blobs = Keyword.get(opts, :blobs, "storehouse_blobs")
       usages = Keyword.get(opts, :usages, "storehouse_usages")
       prefix = opts[:prefix]
+      adapter = repo().__adapter__()
 
       create table(blobs, primary_key: false, prefix: prefix) do
         add(:id, :binary_id, primary_key: true)
-        add(:key, :text, null: false)
+        add(:key, indexed(adapter), indexed(adapter, 512, null: false))
         add(:store, :text)
-        add(:owner, :text)
+        add(:owner, indexed(adapter), indexed(adapter, 255, []))
         add(:name, :text, null: false)
         add(:content_type, :text, null: false)
         add(:bytes, :bigint, null: false)
-        add(:checksum, :text)
+        add(:checksum, indexed(adapter), indexed(adapter, 64, []))
         add(:width, :integer)
         add(:height, :integer)
-        add(:metadata, :map, null: false, default: %{})
-        add(:analysis, :map, null: false, default: %{})
+        add(:metadata, :map, null: false, default: empty_map(adapter))
+        add(:analysis, :map, null: false, default: empty_map(adapter))
         add(:processing_error, :text)
         timestamps(type: :utc_datetime_usec)
       end
@@ -64,9 +75,13 @@ if Code.ensure_loaded?(Ecto.Migration) do
       create(index(blobs, [:owner], prefix: prefix))
 
       if Keyword.get(opts, :unique_checksum, true) do
+        # MySQL has no partial index, and its unique index lets any number
+        # of rows have a NULL checksum anyway.
+        where = if adapter != Ecto.Adapters.MyXQL, do: "checksum IS NOT NULL"
+
         create(
           unique_index(blobs, [:owner, :checksum],
-            where: "checksum IS NOT NULL",
+            where: where,
             name: "#{blobs}_owner_checksum_index",
             prefix: prefix
           )
@@ -80,14 +95,30 @@ if Code.ensure_loaded?(Ecto.Migration) do
           primary_key: true
         )
 
-        add(:record_type, :text, primary_key: true)
-        add(:record_id, :text, primary_key: true)
-        add(:inserted_at, :utc_datetime_usec, null: false, default: fragment("now()"))
+        add(:record_type, indexed(adapter), indexed(adapter, 255, primary_key: true))
+        add(:record_id, indexed(adapter), indexed(adapter, 255, primary_key: true))
+        add(:inserted_at, :utc_datetime_usec, null: false, default: now(adapter))
       end
 
       create(index(usages, [:record_type, :record_id], prefix: prefix))
       :ok
     end
+
+    # A column in an index: TEXT, but on MySQL, which indexes no TEXT, a
+    # VARCHAR of `size` characters: its type, and its options.
+    defp indexed(Ecto.Adapters.MyXQL), do: :string
+    defp indexed(_adapter), do: :text
+
+    defp indexed(Ecto.Adapters.MyXQL, size, opts), do: [size: size] ++ opts
+    defp indexed(_adapter, _size, opts), do: opts
+
+    # An empty JSON object: MySQL takes it as an expression only.
+    defp empty_map(Ecto.Adapters.MyXQL), do: fragment("(JSON_OBJECT())")
+    defp empty_map(_adapter), do: %{}
+
+    defp now(Ecto.Adapters.MyXQL), do: fragment("(CURRENT_TIMESTAMP(6))")
+    defp now(Ecto.Adapters.SQLite3), do: fragment("(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))")
+    defp now(_postgres), do: fragment("now()")
 
     @doc "Drops the tables."
     @spec down(keyword()) :: :ok

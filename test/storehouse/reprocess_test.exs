@@ -38,8 +38,7 @@ defmodule Storehouse.ReprocessTest do
   end
 
   setup do
-    Repo.query!("TRUNCATE storehouse_users")
-    Repo.query!("TRUNCATE oban_jobs")
+    StorehouseTest.DB.clear!(["storehouse_users", "oban_jobs"])
     :persistent_term.put(Count, :counters.new(1, []))
     on_exit(fn -> :persistent_term.erase({Count, :slow}) end)
     :ok
@@ -154,7 +153,10 @@ defmodule Storehouse.ReprocessTest do
   end
 
   test "as jobs of the runner: one a file, and none again while they wait" do
-    start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, testing: :manual})
+    start_supervised!(
+      {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :manual)}
+    )
+
     users(1..50)
     runner = {Storehouse.Runner.Oban, name: StorehouseTest.Oban}
 

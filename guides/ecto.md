@@ -1,15 +1,15 @@
 # Ecto
 
-A record keeps its files in its own columns: a map (`jsonb`) of each
+A record keeps its files in its own columns: a map (JSON) of each
 file's key, URL, name, type, size, checksum, width and height. No table
 of files, no join table: the record has its files, as it has its other
-fields.
+fields. It works on PostgreSQL, MySQL and SQLite.
 
 ```elixir
 # The migration
 alter table(:users) do
   add :avatar, :map
-  add :photos, {:array, :map}, default: []
+  add :photos, :map
 end
 
 # The schema
@@ -19,6 +19,11 @@ schema "users" do
   field :photos, {:array, Storehouse.Ecto.File}, default: []
 end
 ```
+
+A list of files is a JSON array in a `:map` column (`jsonb` on
+PostgreSQL, `JSON` on MySQL, text on SQLite). On PostgreSQL, a column made
+before 0.5 as an array of maps, `{:array, :map}`, works as it is: the
+schema is the same for both.
 
 ## Coming from Active Storage
 

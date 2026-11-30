@@ -14,7 +14,7 @@ defmodule Storehouse.EctoTest do
   setup do
     root = Path.join(System.tmp_dir!(), "storehouse-ecto-#{System.unique_integer([:positive])}")
     Application.put_env(:storehouse, Storehouse.Local, root: root)
-    Repo.query!("TRUNCATE storehouse_users")
+    StorehouseTest.DB.clear!(["storehouse_users"])
 
     on_exit(fn ->
       Application.delete_env(:storehouse, Storehouse.Local)
@@ -292,9 +292,21 @@ defmodule Storehouse.EctoTest do
       |> changeset(%{name: "Old"}, upload("small.png"))
       |> then(&Storehouse.Ecto.insert(Repo, &1))
 
-    Repo.query!("UPDATE storehouse_users SET avatar = avatar - 'metadata' WHERE id = $1", [
-      user.id
-    ])
+    # A file saved before files had metadata: its map without the key.
+    case StorehouseTest.DB.adapter() do
+      Ecto.Adapters.Postgres ->
+        Repo.query!("UPDATE storehouse_users SET avatar = avatar - 'metadata' WHERE id = $1", [
+          user.id
+        ])
+
+      _mysql_or_sqlite ->
+        Repo.query!(
+          "UPDATE storehouse_users SET avatar = json_remove(avatar, '$.metadata') WHERE id = ?",
+          [
+            user.id
+          ]
+        )
+    end
 
     assert Repo.get!(User, user.id).avatar.metadata == %{}
   end
@@ -377,7 +389,9 @@ defmodule Storehouse.EctoTest do
     end
 
     test "with runner: :oban, in a job" do
-      start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, testing: :inline})
+      start_supervised!(
+        {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :inline)}
+      )
 
       {:ok, user} =
         %User{}

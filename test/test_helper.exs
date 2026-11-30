@@ -1,9 +1,12 @@
 # The tests of Storehouse.S3 run against a store that speaks S3's API
 # (moto, LocalStack, MinIO) at S3_ENDPOINT, and those of Storehouse.Ecto
-# against PostgreSQL at DATABASE_URL, as CI does:
+# against the database at DATABASE_URL, PostgreSQL as CI does:
 #
 #     moto_server -p 4566 &
 #     S3_ENDPOINT=http://127.0.0.1:4566 DATABASE_URL=postgres://postgres:postgres@localhost/storehouse_test mix test
+#
+# or MySQL (mysql://root:root@localhost/storehouse_test) or SQLite
+# (sqlite:/tmp/storehouse_test.db).
 exclude =
   [
     s3: !System.get_env("S3_ENDPOINT"),
@@ -24,8 +27,20 @@ exclude =
   |> Keyword.keys()
 
 if url = System.get_env("DATABASE_URL") do
-  Application.put_env(:storehouse, StorehouseTest.Repo, url: url, pool_size: 5, log: false)
-  _ = Ecto.Adapters.Postgres.storage_up(Ecto.Repo.Supervisor.parse_url(url))
+  adapter = StorehouseTest.DB.adapter(url)
+
+  defmodule StorehouseTest.Repo do
+    @moduledoc "The repo of Storehouse.Ecto's tests, on the database of DATABASE_URL."
+    use Ecto.Repo, otp_app: :storehouse, adapter: adapter
+  end
+
+  Application.put_env(
+    :storehouse,
+    StorehouseTest.Repo,
+    StorehouseTest.DB.config(url) ++ [pool_size: 5, log: false]
+  )
+
+  _ = adapter.storage_up(StorehouseTest.Repo.config())
   {:ok, _pid} = StorehouseTest.Repo.start_link()
 
   # Oban's table, for the analysis run in Oban jobs.
@@ -67,26 +82,30 @@ if url = System.get_env("DATABASE_URL") do
 
   Ecto.Migrator.up(StorehouseTest.Repo, 2, StorehouseTest.LibraryMigration, log: false)
 
-  StorehouseTest.Repo.query!("""
-  CREATE TABLE IF NOT EXISTS storehouse_stories (
-    id bigserial PRIMARY KEY,
-    title text,
-    blocks jsonb NOT NULL DEFAULT '[]'
-  )
-  """)
+  # Records with files in their columns. A list of files is an array of
+  # maps on PostgreSQL, as apps made them before 0.5, and a JSON array in
+  # a :map column everywhere else, as the docs say now.
+  defmodule StorehouseTest.RecordsMigration do
+    use Ecto.Migration
 
-  StorehouseTest.Repo.query!("""
-  CREATE TABLE IF NOT EXISTS storehouse_users (
-    id bigserial PRIMARY KEY,
-    name text,
-    avatar jsonb,
-    photos jsonb[] NOT NULL DEFAULT '{}'
-  )
-  """)
+    def change do
+      postgres? = repo().__adapter__() == Ecto.Adapters.Postgres
 
-  StorehouseTest.Repo.query!(
-    "ALTER TABLE storehouse_users ADD COLUMN IF NOT EXISTS invoice jsonb"
-  )
+      create table(:storehouse_stories) do
+        add(:title, :text)
+        add(:blocks, :map, null: false)
+      end
+
+      create table(:storehouse_users) do
+        add(:name, :text)
+        add(:avatar, :map)
+        add(:photos, if(postgres?, do: {:array, :map}, else: :map), null: false)
+        add(:invoice, :map)
+      end
+    end
+  end
+
+  Ecto.Migrator.up(StorehouseTest.Repo, 3, StorehouseTest.RecordsMigration, log: false)
 end
 
 {:ok, _memory} = Storehouse.Memory.start_link()

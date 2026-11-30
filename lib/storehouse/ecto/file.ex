@@ -2,7 +2,7 @@ if Code.ensure_loaded?(Ecto.Type) do
   defmodule Storehouse.Ecto.File do
     @moduledoc """
     An Ecto type for a stored file (`Storehouse.File`) in a record's column:
-    a map (`jsonb` in PostgreSQL) of its key, URL, name, type, size,
+    a map (JSON) of its key, URL, name, type, size,
     checksum, width, height, metadata (`Storehouse.Metadata`) and analysis
     (`Storehouse.Analysis`, each step's as `Storehouse.Analysis.to_map/1`). No table of files: the record has its file.
 
@@ -11,9 +11,12 @@ if Code.ensure_loaded?(Ecto.Type) do
           field :photos, {:array, Storehouse.Ecto.File}, default: []
         end
 
-        # The migration
+        # The migration: JSON columns, on PostgreSQL, MySQL and SQLite
         add :avatar, :map
-        add :photos, {:array, :map}, default: []
+        add :photos, :map
+
+    A list of files is a JSON array in its column. On PostgreSQL, a column
+    of an array of maps (`{:array, :map}`, as before 0.5) works too.
 
     It casts a `Storehouse.File` only, never a map of a form's params: a
     file's key comes from Storehouse, never from a browser, so that no one

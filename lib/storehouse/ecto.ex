@@ -545,13 +545,33 @@ if Code.ensure_loaded?(Ecto.Changeset) do
     end
 
     @doc false
+    # The query's rows locked until the transaction ends. SQLite locks no
+    # row: its transaction takes the database's write lock as it begins
+    # (`locking_transaction/3`), which holds them as well.
+    def for_update(query, repo) do
+      if repo.__adapter__() == Ecto.Adapters.SQLite3,
+        do: query,
+        else: Ecto.Query.lock(query, "FOR UPDATE")
+    end
+
+    @doc false
+    # A transaction that reads rows `for_update/2` locks, then writes them.
+    # On SQLite it is IMMEDIATE: it waits for the write lock as it begins,
+    # where one that read first would fail (SQLITE_BUSY) once another wrote.
+    def locking_transaction(repo, fun, opts \\ []) do
+      if repo.__adapter__() == Ecto.Adapters.SQLite3,
+        do: repo.transaction(fun, Keyword.put(opts, :mode, :immediate)),
+        else: repo.transaction(fun, opts)
+    end
+
+    @doc false
     # The analysis of a file, saved in its record's column: only the file's
     # analysis, on the row as it is now.
     def save_analyzed(%Storehouse.File{} = analyzed, repo, schema, id, field) do
       [primary] = schema.__schema__(:primary_key)
-      query = Ecto.Query.from(r in schema, where: field(r, ^primary) == ^id, lock: "FOR UPDATE")
+      query = for_update(Ecto.Query.from(r in schema, where: field(r, ^primary) == ^id), repo)
 
-      repo.transaction(fn ->
+      locking_transaction(repo, fn ->
         with %_{} = record <- repo.one(query),
              value = Map.get(record, field),
              {:ok, updated} <- with_analysis(value, analyzed) do
