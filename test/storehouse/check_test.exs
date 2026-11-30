@@ -89,7 +89,6 @@ defmodule Storehouse.CheckTest do
     assert %{content_type: "video/mp4"} = describe_bytes(dir, ftyp("isom", ["isom", "avc1"]), "")
     assert %{content_type: "video/mp4"} = describe_bytes(dir, ftyp("abcd", ["mp42"]), "")
 
-    # A phone's video: QuickTime, whatever the claim.
     for claim <- ["video/quicktime", "video/mp4", "text/html", ""] do
       assert %{content_type: "video/quicktime"} =
                describe_bytes(dir, ftyp("qt  ", ["qt  "]), claim)
