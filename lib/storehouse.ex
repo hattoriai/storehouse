@@ -19,8 +19,9 @@ defmodule Storehouse do
       config :storehouse, adapter: Storehouse.Local
       config :storehouse, Storehouse.Local, root: "/var/lib/my_app/uploads"
 
-  `Storehouse.Local` (the default) keeps the files on the local disk; an
-  app writes its own adapter for S3 or another store (see
+  `Storehouse.Local` (the default) keeps the files on the local disk;
+  `Storehouse.S3` keeps them in S3 or a store that speaks its API, and an
+  app can write its own adapter for another store (see
   `Storehouse.Adapter`). Each call takes `adapter:` too.
 
   ## Keys
