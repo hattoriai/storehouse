@@ -47,7 +47,6 @@ defmodule Storehouse.Analyzer.Preview do
 
   def analyze(_file, _path, _opts), do: :skip
 
-  # The image drawn to a temporary file, checked as a JPEG, and stored.
   defp made(file, opts, draw) do
     image = Storehouse.tmp_path("preview") <> ".jpg"
     adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
@@ -76,7 +75,6 @@ defmodule Storehouse.Analyzer.Preview do
     end
   end
 
-  # The first page, scaled to `:max_side`, as `image`.
   defp page(path, image, opts) do
     args = [
       "-jpeg",
@@ -94,7 +92,6 @@ defmodule Storehouse.Analyzer.Preview do
     run(Keyword.get(opts, :pdftoppm, "pdftoppm"), args, opts)
   end
 
-  # The frame at `:at`, else a second in, or the middle of a shorter video.
   defp frame(path, image, opts) do
     with {:ok, at} <- at(path, opts) do
       side = max_side(opts)
@@ -135,13 +132,11 @@ defmodule Storehouse.Analyzer.Preview do
   defp max_side(opts), do: Keyword.get(opts, :max_side, 1600)
 
   @doc false
-  # A program run on a file, for at most `:timeout`: `:ok`, or why not.
   def run(program, args, opts) do
     with {:ok, _output} <- output(program, args, opts), do: :ok
   end
 
   @doc false
-  # What the program wrote, when it ended well.
   def output(program, args, opts) do
     seconds = div(Keyword.get(opts, :timeout, 60_000) + 999, 1000)
 
@@ -157,7 +152,6 @@ defmodule Storehouse.Analyzer.Preview do
     end
   end
 
-  # Under `timeout` where the system has it: stopped after `seconds`.
   defp limited(executable, args, seconds) do
     case System.find_executable("timeout") do
       nil -> {executable, args}

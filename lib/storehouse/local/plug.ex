@@ -155,9 +155,6 @@ defmodule Storehouse.Local.Plug do
     end
   end
 
-  # A part of an upload in parts (`Storehouse.presign_multipart/4`): signed
-  # for its upload, its number, and its size and checksum when they were
-  # given, as S3 signs one.
   @max_part 5 * 1024 * 1024 * 1024
 
   defp upload(%{query_params: %{"upload_id" => upload_id}} = conn, segments, opts) do
@@ -253,7 +250,7 @@ defmodule Storehouse.Local.Plug do
     end
   end
 
-  # A part's size: the one signed, exactly, or any up to S3's largest.
+  # Unsigned, a part may be up to S3's largest.
   defp part_size(nil), do: {:at_most, @max_part}
 
   defp part_size(bytes) do
