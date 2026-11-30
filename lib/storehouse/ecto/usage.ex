@@ -66,18 +66,33 @@ if Code.ensure_loaded?(Ecto.Query) do
       end
     end
 
-    # The record's usages: those of other blobs let go, the new ones added.
+    # Counted here: MySQL reports a row on_conflict: :nothing kept as affected.
     defp replace(repo, table, type, id, ids) do
+      wanted = dump(repo, ids)
+
       {removed, _} =
         repo.delete_all(
           from(u in table,
-            where: u.record_type == ^type and u.record_id == ^id and u.blob_id not in ^dump(ids)
+            where: u.record_type == ^type and u.record_id == ^id and u.blob_id not in ^wanted
           )
         )
 
-      rows = for blob <- ids, do: %{blob_id: dump!(blob), record_type: type, record_id: id}
-      {added, _} = repo.insert_all(table, rows, on_conflict: :nothing)
-      %{added: added, removed: removed}
+      had =
+        repo.all(
+          from(u in table,
+            where: u.record_type == ^type and u.record_id == ^id,
+            select: u.blob_id
+          )
+        )
+
+      now = DateTime.utc_now()
+
+      rows =
+        for blob <- wanted -- had,
+            do: %{blob_id: blob, record_type: type, record_id: id, inserted_at: now}
+
+      repo.insert_all(table, rows, on_conflict: :nothing)
+      %{added: length(rows), removed: removed}
     end
 
     @doc "`record` uses no file any more: for a record deleted."
@@ -91,7 +106,7 @@ if Code.ensure_loaded?(Ecto.Query) do
 
       repo.all(
         from(u in schema.__storehouse_usages__(),
-          where: u.blob_id == ^dump!(id(blob)),
+          where: u.blob_id == ^dump!(repo, id(blob)),
           order_by: [u.record_type, u.record_id],
           select: %{type: u.record_type, id: u.record_id}
         )
@@ -109,7 +124,7 @@ if Code.ensure_loaded?(Ecto.Query) do
         select: u.blob_id
       )
       |> repo.all()
-      |> Enum.map(&Ecto.UUID.load!/1)
+      |> Enum.map(&load!(repo, &1))
       |> Enum.sort()
     end
 
@@ -127,11 +142,13 @@ if Code.ensure_loaded?(Ecto.Query) do
       outer? = repo.in_transaction?()
 
       result =
-        repo.transaction(fn ->
+        Storehouse.Ecto.locking_transaction(repo, fn ->
           # The row, held until the transaction ends: no record starts to
           # use it in between.
           locked =
-            repo.one!(from(b in blob.__struct__, where: b.id == ^blob.id, lock: "FOR UPDATE"))
+            from(b in blob.__struct__, where: b.id == ^blob.id)
+            |> Storehouse.Ecto.for_update(repo)
+            |> repo.one!()
 
           case used_by(repo, locked, opts) do
             [] -> deleted(repo, locked)
@@ -202,7 +219,17 @@ if Code.ensure_loaded?(Ecto.Query) do
       Enum.reject(ids, &(&1 in found))
     end
 
-    defp dump(ids), do: Enum.map(ids, &dump!/1)
-    defp dump!(id), do: Ecto.UUID.dump!(id)
+    # 16 bytes in PostgreSQL and MySQL, text in SQLite.
+    defp dump(repo, ids), do: Enum.map(ids, &dump!(repo, &1))
+
+    defp dump!(repo, id) do
+      {:ok, dumped} = Ecto.Type.adapter_dump(repo.__adapter__(), :binary_id, id)
+      dumped
+    end
+
+    defp load!(repo, value) do
+      {:ok, id} = Ecto.Type.adapter_load(repo.__adapter__(), :binary_id, value)
+      id
+    end
   end
 end

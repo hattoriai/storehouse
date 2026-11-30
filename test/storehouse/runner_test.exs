@@ -96,7 +96,7 @@ defmodule Storehouse.RunnerTest do
     import Ecto.Query
 
     setup do
-      Repo.query!("TRUNCATE oban_jobs")
+      StorehouseTest.DB.clear!(["oban_jobs"])
 
       root =
         Path.join(System.tmp_dir!(), "storehouse-runner-#{System.unique_integer([:positive])}")
@@ -115,10 +115,13 @@ defmodule Storehouse.RunnerTest do
       :ok
     end
 
-    defp jobs, do: Repo.all(from(j in "oban_jobs", select: %{queue: j.queue, args: j.args}))
+    defp jobs,
+      do: Repo.all(from(j in "oban_jobs", select: %{queue: j.queue, args: type(j.args, :map)}))
 
     test "a job is an Oban job, on the queue the app's config names, kept once while it waits" do
-      start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, testing: :manual})
+      start_supervised!(
+        {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :manual)}
+      )
 
       Application.put_env(:storehouse, Storehouse.Runner.Oban,
         name: StorehouseTest.Oban,
@@ -141,7 +144,10 @@ defmodule Storehouse.RunnerTest do
     end
 
     test "a queue the instance does not run is told once; none in Oban's testing modes" do
-      start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, queues: [media: 1]})
+      start_supervised!(
+        {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, queues: [media: 1])}
+      )
+
       runner = {Storehouse.Runner.Oban, name: StorehouseTest.Oban, queue: :never_run_here}
 
       assert capture_log(fn -> :ok = Runner.enqueue(job(), runner: runner) end) =~
@@ -181,7 +187,9 @@ defmodule Storehouse.RunnerTest do
     end
 
     test "a mirror's copies, in Oban" do
-      start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, testing: :inline})
+      start_supervised!(
+        {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :inline)}
+      )
 
       capture_log(fn ->
         {:ok, file} =
@@ -196,7 +204,9 @@ defmodule Storehouse.RunnerTest do
     def archived(result, test), do: send(test, {:archived, result})
 
     test "an archive made in an Oban job, then the app's function with it" do
-      start_supervised!({Oban, name: StorehouseTest.Oban, repo: Repo, testing: :manual})
+      start_supervised!(
+        {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :manual)}
+      )
 
       {:ok, _url} =
         PrivateFiles.put("m/a.png", Path.expand("../fixtures/small.png", __DIR__), %{})
@@ -225,7 +235,7 @@ defmodule Storehouse.RunnerTest do
     end
 
     test "the default runner when an instance named Oban runs" do
-      start_supervised!({Oban, name: Oban, repo: Repo, testing: :manual})
+      start_supervised!({Oban, StorehouseTest.DB.oban(name: Oban, repo: Repo, testing: :manual)})
       assert Runner.resolve(nil) == {Storehouse.Runner.Oban, []}
     end
   end

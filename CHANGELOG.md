@@ -7,6 +7,27 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- `Storehouse.Ecto` runs on MySQL (8.0.13 or later) and SQLite, as on
+  PostgreSQL. A list of files (`{:array, Storehouse.Ecto.File}`) is a
+  JSON array in a `:map` column, as the docs now say, on all three; on
+  PostgreSQL, a column of an array of maps made before works as it is.
+  `Storehouse.Ecto.Migrations` makes the library's tables on all three:
+  on MySQL, the indexed columns are `VARCHAR`s (a key of up to 512
+  characters). On PostgreSQL the tables are as before.
+
+### Fixed
+
+- `Storehouse.Ecto.Usage.record/4` counts the usages it adds itself:
+  MySQL counted one already there as added. A blob's id is given to the
+  database as it keeps it (its text on SQLite), and `used/3` reads it so.
+- On SQLite, which has no `FOR UPDATE`, the analysis saved in a record
+  and `Storehouse.Ecto.Usage.delete/3` take the database's write lock as
+  their transactions begin, so that analyses saved at once (as
+  `mix storehouse.reprocess` saves them) wait for each other rather than
+  fail as busy.
+
 ## [0.4.2] - 2026-11-30
 
 A phone's videos are recognised, and a photo whose metadata is edited in
