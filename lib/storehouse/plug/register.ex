@@ -29,10 +29,13 @@ defmodule Storehouse.Plug.Register do
 
   ## Options
 
-    * `:owner`, `:room`, `:existing` - functions of the conn, as for
+    * `:owner`, `:room`, `:existing`, `:existing_many` - functions of the conn, as for
       `Storehouse.Plug.Presign`.
     * `:then` - a function of the conn and the results that gives the
-      JSON value of each.
+      JSON value of each; or of the conn, the results and the request's
+      items, whose `"meta"` is what the client gave with each file
+      (`add(files, {meta})`), as the browser sent it: check it as any
+      other input.
     * the other options of `Storehouse.Batch.register/2` (`:accept`,
       `:max_bytes`, `:max_pixels`, `:metadata`, `:adapter`, `:max_items`),
       as they are.
@@ -52,6 +55,7 @@ defmodule Storehouse.Plug.Register do
       values =
         case opts[:then] do
           nil -> Enum.map(results, &Batch.result/1)
+          fun when is_function(fun, 3) -> fun.(conn, results, items)
           fun -> fun.(conn, results)
         end
 

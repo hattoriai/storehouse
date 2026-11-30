@@ -45,6 +45,28 @@ defmodule Storehouse.VariantsPlugTest do
     assert head.resp_body == ""
   end
 
+  @tag :media
+  test "a PDF's and a video's, drawn from their previews; none before they have one" do
+    media = Path.expand("../fixtures/media", __DIR__)
+
+    for name <- ["page.pdf", "small.mp4"] do
+      {:ok, bare} = Storehouse.store(Path.join(media, name), adapter: Memory)
+      assert get(Storehouse.variant_url(bare, :thumb, @opts)).status == 404
+
+      {:ok, file} =
+        Storehouse.store(Path.join(media, name),
+          adapter: Memory,
+          analyze: [Storehouse.Analyzer.Preview]
+        )
+
+      conn = get(Storehouse.variant_url(file, :thumb, @opts))
+      assert conn.status == 200, name
+      assert get_resp_header(conn, "content-type") == ["image/jpeg"]
+      {:ok, image} = Image.new_from_buffer(conn.resp_body)
+      assert Image.width(image) == 320
+    end
+  end
+
   test "tagged with its original's cache tag, when asked", %{original: file} do
     url = Storehouse.variant_url(file, :thumb, @opts)
 

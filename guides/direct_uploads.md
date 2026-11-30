@@ -154,7 +154,8 @@ in `connect-src`.
 ## Very large files, in parts
 
 `Storehouse.presign_multipart/4` starts an upload that the browser sends
-straight to the bucket in parts, for files past what one `PUT` sends
+straight to the store in parts (a bucket, or the local disk through
+`Storehouse.Local.Plug`), for files past what one `PUT` sends
 well: checked before a byte is sent as `presign_upload/4` checks one,
 each part signed with its checksum (`presign_parts/4`), what the store
 has listed for a browser that comes back (`multipart_parts/3`), then put

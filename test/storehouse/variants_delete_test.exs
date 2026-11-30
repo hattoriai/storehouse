@@ -83,4 +83,75 @@ defmodule Storehouse.VariantsDeleteTest do
     assert {:error, :enoent} = Task.await(task)
     assert Enum.filter(Memory.keys(), &String.starts_with?(&1, "variants/#{file.key}/")) == []
   end
+
+  describe "a renderer of URLs (imgproxy), whose variants a Worker keeps in the bucket" do
+    setup do
+      imgproxy =
+        {Storehouse.Renderer.Imgproxy,
+         url: "https://images.example.com", key: "6b6579", salt: "73616c74"}
+
+      Application.put_env(:storehouse, Storehouse.Variants,
+        presets: [thumb: [width: 32]],
+        renderer: imgproxy
+      )
+
+      {:ok, file} =
+        Storehouse.store(Path.join(@fixtures, "harbour.jpg"),
+          adapter: Memory,
+          owner: "accounts/8"
+        )
+
+      kept = Storehouse.Variants.prefix(file.key) <> "w-320.webp"
+
+      {:ok, _url} =
+        Memory.put(kept, Path.join(@fixtures, "small.webp"), %{content_type: "image/webp"})
+
+      %{imgproxy: imgproxy, photo: file, kept: kept}
+    end
+
+    test "theirs to expire, by default", %{photo: file, kept: kept} do
+      :ok = Storehouse.delete(file.key, adapter: Memory)
+      assert {:ok, _} = Storehouse.head(kept, adapter: Memory)
+    end
+
+    test "deleted with their original with stored: true, and with a prefix", %{
+      imgproxy: imgproxy,
+      photo: file,
+      kept: kept
+    } do
+      config = [presets: [thumb: [width: 32]], renderer: imgproxy, stored: true]
+      Application.put_env(:storehouse, Storehouse.Variants, config)
+
+      :ok = Storehouse.delete(file.key, adapter: Memory)
+      assert {:error, :enoent} = Storehouse.head(kept, adapter: Memory)
+
+      {:ok, other} =
+        Storehouse.store(Path.join(@fixtures, "harbour.jpg"),
+          adapter: Memory,
+          owner: "accounts/8"
+        )
+
+      other_kept = Storehouse.Variants.prefix(other.key) <> "w-320.webp"
+
+      {:ok, _url} =
+        Memory.put(other_kept, Path.join(@fixtures, "small.webp"), %{content_type: "image/webp"})
+
+      assert {:ok, _count} = Storehouse.delete_prefix("accounts/8/", adapter: Memory)
+      assert {:error, :enoent} = Storehouse.head(other_kept, adapter: Memory)
+    end
+  end
+
+  test "a photo rewritten in place (EditMetadata): its variants go, to be drawn again" do
+    {:ok, file} =
+      Storehouse.store(Path.expand("../fixtures/exif/camera.jpg", __DIR__), adapter: Memory)
+
+    {:ok, thumb} = Storehouse.variant(file, :thumb, adapter: Memory)
+    assert {:ok, _} = Storehouse.head(thumb, adapter: Memory)
+
+    {:ok, _file} =
+      Storehouse.analyze(file, [{Storehouse.Analyzer.EditMetadata, strip: :gps}], adapter: Memory)
+
+    assert {:error, :enoent} = Storehouse.head(thumb, adapter: Memory)
+    assert {:ok, _drawn_again} = Storehouse.variant(file, :thumb, adapter: Memory)
+  end
 end

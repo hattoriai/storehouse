@@ -41,6 +41,10 @@ jobs:
           echo "tag $tag, package.json $npm_version, mix.exs $mix_version"
           test "$tag" = "$npm_version" && test "$tag" = "$mix_version"
 
+      # npm shows the package's README: the JavaScript one, not the Hex
+      # package's.
+      - run: cp npm/README.md README.md
+
       # A version on npm already (published by hand) is left as it is.
       - name: publish
         run: |

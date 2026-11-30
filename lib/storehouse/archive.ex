@@ -25,6 +25,10 @@ defmodule Storehouse.Archive do
 
     * `{:stored, key}` - a stored file, read a chunk at a time from
       `:adapter`, by the size the store gives.
+    * `{:stored, key, bytes}` - the same, of the size the app has kept
+      (a column of its records): `size/2` asks the store nothing, for an
+      export of thousands of files. A file not of that size stops the
+      archive, as one that changed does.
     * a binary.
     * `{:call, {module, function, args}}` - a function that gives the
       content, a binary or an enumerable of iodata, called as the archive
@@ -70,6 +74,15 @@ defmodule Storehouse.Archive do
   in a job of the app's runner (`Storehouse.Runner`: Oban's, kept through
   deploys and tried again), then calls the app's function with it.
 
+  ## Unpacking
+
+  `extract/3` unpacks a zip an app was given (an import) into a directory,
+  having checked every entry: no more entries, bytes or compression than
+  the limits, and every name a path inside the directory.
+
+      :ok = Storehouse.download(import.key, zip)
+      {:ok, names} = Storehouse.Archive.extract(zip, dir, max_bytes: 20_000_000_000)
+
   ## Telemetry
 
   `store/3` is a span, `[:storehouse, :archive, ...]`, with the `:key`,
@@ -100,6 +113,7 @@ defmodule Storehouse.Archive do
           {String.t(),
            binary()
            | {:stored, Storehouse.Adapter.key()}
+           | {:stored, Storehouse.Adapter.key(), non_neg_integer()}
            | {:call, mfa()}
            | {:stream, Enumerable.t()}}
 
@@ -264,6 +278,144 @@ defmodule Storehouse.Archive do
   defp password({:call, {m, f, a}}), do: apply(m, f, a)
   defp password(password), do: password
 
+  @max_entries 50_000
+  @max_unpacked 10 * 1024 * 1024 * 1024
+  @max_ratio 100
+  # Compression this strong is a zip bomb's only past this size: text
+  # files compress well.
+  @ratio_from 1024 * 1024
+
+  @doc """
+  Unpacks the zip at `path` into `dir`, after checking every entry, and
+  gives the names of the files it wrote, relative to `dir`.
+
+  Refused, with nothing written:
+
+    * `{:error, :too_many_entries}` - more than `:max_entries` (50,000).
+    * `{:error, :too_large}` - more than `:max_bytes` unpacked in all
+      (10 GiB).
+    * `{:error, {:too_compressed, name}}` - an entry of a megabyte or more
+      compressed more than `:max_ratio` (100) to one: a zip bomb.
+    * `{:error, {:unsafe_path, name}}` - a name that is not a relative path
+      inside `dir` (`..`, an absolute path, a drive, a backslash), or the
+      same name twice.
+    * `{:error, {:exists, name}}` - a file `dir` has already.
+    * `{:error, {:not_a_zip, reason}}` - a file that is not a zip `:zip`
+      reads (an encrypted one among them).
+
+  An entry whose unpacked size is not the one it declared gives
+  `{:error, {:wrong_size, name}}`, and the files written are deleted.
+  Directories are made as their files need them; nothing else (a
+  symbolic link) is ever written.
+  """
+  @spec extract(Path.t(), Path.t(), keyword()) :: {:ok, [String.t()]} | {:error, term()}
+  def extract(path, dir, opts \\ []) do
+    zip = String.to_charlist(path)
+
+    with {:ok, files} <- zip_files(zip),
+         :ok <- within_limits(files, opts),
+         :ok <- none_there(files, dir),
+         :ok <- File.mkdir_p(dir),
+         :ok <- unzip(zip, files, dir) do
+      {:ok, Enum.map(files, & &1.name)}
+    end
+  end
+
+  defp zip_files(zip) do
+    case :zip.list_dir(zip) do
+      {:ok, [_comment | entries]} ->
+        files =
+          for {:zip_file, name, info, _comment, _offset, compressed} <- entries,
+              not String.ends_with?(to_string(name), "/"),
+              do: %{
+                name: :unicode.characters_to_binary(name),
+                bytes: elem(info, 1),
+                compressed: compressed
+              }
+
+        {:ok, files}
+
+      {:error, reason} ->
+        {:error, {:not_a_zip, reason}}
+    end
+  end
+
+  defp within_limits(files, opts) do
+    max_ratio = Keyword.get(opts, :max_ratio, @max_ratio)
+
+    cond do
+      length(files) > Keyword.get(opts, :max_entries, @max_entries) ->
+        {:error, :too_many_entries}
+
+      files |> Enum.map(& &1.bytes) |> Enum.sum() > Keyword.get(opts, :max_bytes, @max_unpacked) ->
+        {:error, :too_large}
+
+      unsafe = Enum.find(files, &(not unpackable?(&1.name))) ->
+        {:error, {:unsafe_path, unsafe.name}}
+
+      twice =
+          files
+          |> Enum.frequencies_by(&String.downcase(&1.name))
+          |> Enum.find(fn {_name, n} -> n > 1 end) ->
+        {:error, {:unsafe_path, elem(twice, 0)}}
+
+      bomb =
+          Enum.find(
+            files,
+            &(&1.bytes >= @ratio_from and &1.bytes > max_ratio * max(&1.compressed, 1))
+          ) ->
+        {:error, {:too_compressed, bomb.name}}
+
+      true ->
+        :ok
+    end
+  end
+
+  # As a name written, and no drive (`C:`).
+  defp unpackable?(name) when is_binary(name),
+    do: safe_name?(name) and not String.contains?(name, ":")
+
+  defp unpackable?(_name), do: false
+
+  defp none_there(files, dir) do
+    case Enum.find(files, &File.exists?(Path.join(dir, &1.name))) do
+      nil -> :ok
+      there -> {:error, {:exists, there.name}}
+    end
+  end
+
+  defp unzip(zip, files, dir) do
+    names = Enum.map(files, &String.to_charlist(&1.name))
+
+    case :zip.extract(zip, cwd: String.to_charlist(dir), file_list: names) do
+      {:ok, _written} ->
+        sizes_as_declared(files, dir)
+
+      {:error, reason} ->
+        discard(files, dir)
+        {:error, {:not_a_zip, reason}}
+    end
+  end
+
+  defp sizes_as_declared(files, dir) do
+    wrong =
+      Enum.find(files, fn file ->
+        case File.lstat(Path.join(dir, file.name)) do
+          {:ok, %File.Stat{type: :regular, size: size}} -> size != file.bytes
+          _other -> true
+        end
+      end)
+
+    if wrong do
+      discard(files, dir)
+      {:error, {:wrong_size, wrong.name}}
+    else
+      :ok
+    end
+  end
+
+  defp discard(files, dir), do: Enum.each(files, &File.rm(Path.join(dir, &1.name)))
+
   # The format, and the options it is given: the password, given now.
   defp format(opts) do
     with {:ok, module} <- format_module(opts),
@@ -318,6 +470,12 @@ defmodule Storehouse.Archive do
       {:error, reason} ->
         {:error, {key, reason}}
     end
+  end
+
+  defp entry({name, {:stored, key, bytes}}, adapter, compression, opts)
+       when is_binary(key) and is_integer(bytes) and bytes >= 0 do
+    data = fn -> stored_data(name, key, bytes, adapter, opts) end
+    {:ok, new(name, bytes, type_of(name), compression, data)}
   end
 
   defp entry({name, binary}, _adapter, compression, _opts) when is_binary(binary),

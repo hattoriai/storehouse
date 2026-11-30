@@ -26,6 +26,11 @@ defmodule StorehouseTest.ClientApp do
     init_opts: [owner: "accounts/42", adapter: Storehouse.S3, part_bytes: 5_242_880]
   )
 
+  forward("/files/multipart-local",
+    to: Storehouse.Plug.Multipart,
+    init_opts: [owner: "accounts/42", adapter: Storehouse.Local, part_bytes: 5_242_880]
+  )
+
   # What a Phoenix endpoint gives every conn.
   defp secret(conn, _opts), do: %{conn | secret_key_base: String.duplicate("s", 64)}
 

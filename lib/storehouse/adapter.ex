@@ -66,7 +66,8 @@ defmodule Storehouse.Adapter do
   @type meta :: %{
           optional(:name) => String.t(),
           optional(:content_type) => String.t(),
-          optional(:bytes) => non_neg_integer(),
+          optional(:bytes) => non_neg_integer() | nil,
+          optional(:max_bytes) => pos_integer() | nil,
           optional(:checksum) => String.t(),
           optional(:cache_control) => String.t()
         }
@@ -95,7 +96,8 @@ defmodule Storehouse.Adapter do
   @doc """
   An upload of the file with `key` that a browser makes itself, without
   the store's keys, valid `opts[:expires_in]` seconds: of `meta.bytes`
-  bytes exactly, of the type `meta.content_type`. Optional: a store
+  bytes exactly, of the type `meta.content_type`; with `meta.bytes` `nil`,
+  of any size up to `meta.max_bytes`, which a store that can bounds. Optional: a store
   without it takes its files through the app (`Storehouse.store/2`).
   See `Storehouse.presign_upload/4`.
   """
@@ -226,7 +228,8 @@ defmodule Storehouse.Adapter do
   Starts a multipart upload of a file under `key`, of `meta`'s type, that
   the browser sends in parts straight to the store
   (`Storehouse.presign_multipart/4`): `{:ok, upload_id}`. Optional, with
-  the other `multipart_` callbacks: `Storehouse.S3` has them.
+  the other `multipart_` callbacks: `Storehouse.S3` and `Storehouse.Local`
+  have them.
   """
   @callback multipart_start(key(), meta()) :: {:ok, String.t()} | {:error, term()}
 

@@ -255,12 +255,16 @@ defmodule Storehouse.S3 do
         |> Map.merge(Map.new(cache_header(c, meta)))
         |> Map.merge(once_header(c))
 
-      # The size is signed too: the bucket takes the file of that size only.
+      # A size known is signed: the bucket takes the file of that size only.
+      length =
+        case Map.fetch!(meta, :bytes) do
+          nil -> []
+          bytes -> [{"content-length", Integer.to_string(bytes)}]
+        end
+
       signed =
         Signature.presign("PUT", uri, Keyword.get(opts, :expires_in, 600), credentials(c),
-          headers:
-            Map.to_list(headers) ++
-              [{"content-length", Integer.to_string(Map.fetch!(meta, :bytes))}]
+          headers: Map.to_list(headers) ++ length
         )
 
       {:ok, %{method: "PUT", url: URI.to_string(signed), headers: headers}}

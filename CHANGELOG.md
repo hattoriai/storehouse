@@ -7,6 +7,24 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+A PDF and a video have a preview, and thumbnails drawn from it; files go
+on MySQL and SQLite as on PostgreSQL; large files go to the local disk in
+parts; and the files no record has are found.
+
+To upgrade from 0.4, nothing in an app's code changes. Three things work
+differently:
+
+- An Office document is one by its contents: a ZIP that only claims to be
+  a `.docx` is `application/zip`, and refused where only documents are
+  taken.
+- `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
+  the files the record let go of once it commits. An app that deleted
+  them itself after the commit can stop: deleting them twice is harmless.
+- `Storehouse.fetch/2` streams a download into the store, where it did
+  into a temporary file.
+
 ### Added
 
 - `Storehouse.Ecto` runs on MySQL (8.0.13 or later) and SQLite, as on
@@ -16,15 +34,82 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   `Storehouse.Ecto.Migrations` makes the library's tables on all three:
   on MySQL, the indexed columns are `VARCHAR`s (a key of up to 512
   characters). On PostgreSQL the tables are as before.
-
 - `Storehouse.Ecto.Orphans` and `mix storehouse.orphans`: the files of a
   store that no record has (left by a `Repo.update/2`, a `DELETE` in SQL,
   or a job given up), listed, and deleted with `--delete`. Files newer
   than a day, temporary, expiring and variants are never orphans; the
   records are read again before anything is deleted.
+- `Storehouse.Local` takes uploads in parts, as `Storehouse.S3` does:
+  `Storehouse.presign_multipart/4`, `Storehouse.Plug.Multipart` and the
+  JavaScript client send a large file to the local disk a part at a time,
+  each signed with its size and checksum, through `Storehouse.Local.Plug`,
+  and resumed after a reload. The parts wait under the root, in
+  `@multipart/`, which no key names; `Storehouse.Sweeper` gives up the
+  uploads never completed. `Storehouse.Tus.Plug` sends its parts there
+  too: a tus upload to the local disk no longer waits whole in the
+  system's temporary directory.
+- Previews: `Storehouse.Analyzer.Preview` makes a PDF's first page and a
+  video's frame (MP4, WebM, QuickTime) a JPEG of at most 1600 pixels a
+  side, with Poppler's `pdftoppm` and FFmpeg, each run for at most a
+  minute. It is kept beside the file's variants
+  (`Storehouse.Variants.preview_key/2`), deleted with the file (with no
+  variants configured too) and forgotten by a CDN with it;
+  `Storehouse.preview_url/2` gives its URL. A PDF's and a video's
+  variants, and `Storehouse.Variants.Plug`'s, are drawn from it.
+- `Storehouse.Analyzer.Duration`: a video's length, with `ffprobe`.
+- `Storehouse.Variants`'s `stored: true` says that a renderer of URLs'
+  variants are kept in the store under the variants' prefix (imgproxy's,
+  put in R2 by a Cloudflare Worker): `Storehouse.delete/2` and
+  `delete_prefix/2` then delete them with their original, as they do a
+  drawn variant.
+- `Storehouse.Archive.extract/3` unpacks a zip into a directory after
+  checking every entry: at most `:max_entries` (50,000) and `:max_bytes`
+  (10 GiB), no entry of a megabyte or more compressed past `:max_ratio`
+  (100 to one), every name a relative path inside the directory, none
+  twice and none there already; an entry larger or smaller than it
+  declared is deleted with the rest. It reads `Storehouse.Archive`'s own
+  zips.
+- `Storehouse.presign_upload/4` with `bytes` `nil` signs an upload of any
+  size up to `:max_bytes`, then required: a file another machine makes,
+  whose size is known only once made (a PDF a renderer sets).
+  `Storehouse.Local.Plug` takes no more; on S3, which cannot bound a `PUT`
+  whose length it did not sign, `verify_upload/2` with the same
+  `:max_bytes` deletes a larger file.
+- `Storehouse.Analyzer.Exif`: a JPEG's, PNG's or WebP's Exif tags (camera,
+  lens, exposure, dates, author), as JSON keeps them: text without the
+  NULs cameras pad it with, fractions as numbers. Never the location.
+- `Storehouse.Archive` takes `{:stored, key, bytes}`, a stored file of a
+  size the app has kept: `size/2` asks the store nothing for it.
+- `config :storehouse, tmp_dir:`: the directory of the files Storehouse
+  writes to the app's disk for a while (an image analyzed or rendered,
+  a download with `:analyze`), on a disk of its own for large files
+  (`Storehouse.tmp_dir/0`). The default is the system's.
 
 ### Changed
 
+- The JavaScript client (`@hattoriai/storehouse/client`):
+  - the files of one `add` are presigned in one request once all their
+    checksums are read (each went alone when their hashes finished at
+    different times);
+  - `subscribe`, `getSnapshot` and `clear`: the uploads as frozen
+    records, for any framework's store (React's `useSyncExternalStore`);
+  - `upload.retry()`; a request to the app is tried again after a
+    network error, a `429` or a `5xx`, after its `Retry-After`;
+  - `add(files, {meta})` gives each file's presign and register a
+    `"meta"`; `Storehouse.Plug.Register`'s `:then` of three arguments has
+    the request's items;
+  - a lone upload is registered at once, not 400 ms later;
+  - `dimensions/1` reads an image's size from its header (JPEG with its
+    EXIF orientation, PNG, GIF, WebP), not by decoding it;
+  - `headers` may be a function; types for the app's JSON, error codes,
+    and the snapshot.
+- The npm package has types for its main entry (the LiveView uploader),
+  `default` conditions, `sideEffects: false`, and a README of its own.
+- `Storehouse.fetch/2` streams the download straight into a store that
+  streams (S3, the local disk), with nothing on the app's disk: its first
+  bytes are checked before the rest is sent on, and a file refused, or
+  the same as one of `:existing`, does not stay. With `:analyze` or
+  `:preview`, it is downloaded to `tmp_dir/0` first, as before.
 - Office documents are checked by their contents, not by the browser's
   claim. A ZIP is a Word, Excel or PowerPoint document (`.docx`, `.xlsx`,
   `.pptx`) when it has that document's main part (`word/document.xml`,
@@ -34,12 +119,31 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   one by the stream its directory names, and only the claim of a large
   one, whose directory is past the start read, stands. A document is
   found with no claim too, or with another.
+- `Storehouse.Batch.register/2` (and `Storehouse.Plug.Register`) asks
+  the store about a batch's files at once, eight at a time: their first
+  bytes and checksums. A hundred files took some 300 requests one after
+  the other. Each is then checked in its order, as before.
+- `:existing_many` for a batch (`Storehouse.Batch`, the plugs): a
+  function of all its checksums at once that gives a map of those found,
+  in place of `:existing`'s one call per file.
+- A file `Storehouse.Analyzer.EditMetadata` rewrites has its stored
+  variants deleted, to be drawn again from the file as it is now, as well
+  as purged from a CDN.
 - `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
   the files the record let go of once it has committed. Before, they
   deleted none, and the app had to after the commit. A job reads the
   record again and deletes only what it no longer has: after a rollback,
   nothing. With `Storehouse.Runner.Oban` on the same repo, the job is in
   the transaction itself.
+
+### Documentation
+
+- The README says what Storehouse is for, and when a smaller library
+  fits better.
+- The Serving guide says what a bucket sends with a file (its type, and
+  `attachment` for what a browser should not show), what it cannot
+  (`nosniff`, a CSP), when that matters (a bucket on a host of your own
+  site), and how a CDN in front adds them.
 
 ### Fixed
 

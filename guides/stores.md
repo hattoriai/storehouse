@@ -507,30 +507,72 @@ Storehouse.fetch(url,
 Never give a host whose addresses people choose freely, and never one of
 your own network: the server would fetch what they ask for.
 
+The download goes straight into the store as it comes (S3, the local
+disk): its first bytes are checked before the rest is sent on, and a
+file refused, or one you have already (`:existing`), does not stay. With
+`:analyze` or `:preview`, which read the file on the app's disk, it is
+downloaded there first.
+
+## The app's disk
+
+Storehouse writes a file to the app's disk only where something must
+read it there: libvips analyzing or rendering an image, a download with
+`:analyze`, a copy between stores that cannot stream. Uploads (LiveView's
+`mode: :stream`, straight to the store, in parts, tus) and downloads go
+to the store as they come. Those files go to the system's temporary
+directory, or to one of your own, on a disk large enough for your largest
+files:
+
+```elixir
+config :storehouse, tmp_dir: "/mnt/scratch"
+```
+
+Each is deleted once it has been read.
+
 ## Previews
 
-A PDF can show an image of its first page, a video a poster frame, a
-large photo a thumbnail. Storehouse does not make them: give `:preview`,
-a function of the stored file and the path of the file that returns the
-URL of the image, or `nil`. It runs while the file is still there. With
-Poppler and FFmpeg installed:
+A PDF can show an image of its first page, a video a frame:
+`Storehouse.Analyzer.Preview`, a step of the file's analysis, makes it,
+and `Storehouse.Analyzer.Duration` reads a video's length. With Poppler
+(`pdftoppm`) and FFmpeg on the server:
+
+```elixir
+{:ok, file} =
+  Storehouse.store(upload.path,
+    analyze: [Storehouse.Analyzer.Preview, Storehouse.Analyzer.Duration]
+  )
+
+Storehouse.preview_url(file)
+#=> "/uploads/variants/2026/10/0b6…-report.pdf/preview.jpg"
+
+Storehouse.File.analyzed(file, "duration")
+#=> %{"seconds" => 12.48}
+```
+
+The preview is a JPEG of at most 1600 pixels a side (`:max_side`), kept
+beside the file's variants: deleted with the file, and forgotten by a
+CDN with it. A PDF's and a video's variants (`Storehouse.variant_url/3`,
+`srcset` sizes) are drawn from it, as a photo's are from the photo. An
+image is its own preview, and other files have none: the step skips them.
+
+The programs read files people uploaded: keep them up to date. Each runs
+for at most a minute (`:timeout`). Out of the request, as every analysis
+can ([After the upload](analysis.md)), a large video does not hold the
+upload up.
+
+### A preview of your own
+
+For another type, or another tool, `:preview` is a function of the stored
+file and the path of the file that returns the URL of an image, or `nil`.
+It runs while the file is still there:
 
 ```elixir
 defmodule MyApp.Previews do
-  # The first page of a PDF (Poppler), the first frame of a video (FFmpeg).
-  def make(%Storehouse.File{content_type: "application/pdf"} = file, path),
-    do: store(file, ".png", &pdftoppm(path, &1))
-
-  def make(%Storehouse.File{content_type: "video/" <> _} = file, path),
-    do: store(file, ".jpg", &ffmpeg(path, &1))
+  # A document's first page, with a program of your own.
+  def make(%Storehouse.File{content_type: "application/vnd.oasis.opendocument.text"} = file, path),
+    do: store(file, ".png", &System.cmd("my-renderer", [path, &1]))
 
   def make(_file, _path), do: nil
-
-  defp pdftoppm(path, image),
-    do: System.cmd("pdftoppm", ["-png", "-singlefile", "-r", "72", path, Path.rootname(image)])
-
-  defp ffmpeg(path, image),
-    do: System.cmd("ffmpeg", ["-v", "error", "-i", path, "-frames:v", "1", image])
 
   # Renders the image to a temporary file and stores it next to the file.
   defp store(file, extension, render) do

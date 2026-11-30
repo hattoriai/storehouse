@@ -27,6 +27,7 @@ Everything Storehouse does, in one table. Each guide tells more.
 | Cleanup | files deleted by prefix, deletions retried until the store answers, temporary files of forms never saved swept (`Storehouse.Sweeper`) → [Stores](stores.md#deleted-files) |
 | After the upload | steps of your own (EXIF, a PDF's pages) at once or in the background, their results kept in the record; run again over a table's files (`mix storehouse.reprocess`) → [After the upload](analysis.md) |
 | Placeholders | a tiny WebP as a data URI, a ThumbHash or a BlurHash, and the average colour, with libvips → [After the upload](analysis.md#a-placeholder-while-a-photograph-loads) |
+| Previews | a PDF's first page and a video's frame, with Poppler and FFmpeg, kept beside its variants and deleted with it; a PDF's and a video's thumbnails and `srcset` sizes drawn from it; a video's length → [Stores](stores.md#previews) |
 | Photo metadata | the location removed, a few tags kept, a credit written in, in JPEG, PNG and WebP, without re-encoding → [After the upload](analysis.md#a-step-that-changes-the-file) |
 | Variants | thumbnails and `srcset` sizes in WebP, by preset, at URLs that never change; made with libvips once across a cluster, or signed imgproxy URLs, or your own renderer; deleted with their original → [Variants](variants.md) |
 | Responsive images | `src`, `srcset`, size and placeholder as JSON or an `<img>` for HEEx, never larger than the original, made before the first visitor → [Variants](variants.md) |

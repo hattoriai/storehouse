@@ -238,7 +238,7 @@ defmodule Storehouse.Copy do
 
   # A store that takes no stream: the file downloaded, then put.
   defp through_file(key, from, to, meta) do
-    path = Path.join(System.tmp_dir!(), "storehouse-copy-#{System.unique_integer([:positive])}")
+    path = Storehouse.tmp_path("copy")
 
     try do
       with :ok <- Storehouse.download(key, path, adapter: from),

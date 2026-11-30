@@ -30,7 +30,8 @@ defmodule Storehouse.Local do
 
     * `:secret` - a secret of at least 32 bytes, for signed URLs
       (`Storehouse.signed_url/2`) and uploads straight from the browser
-      (`Storehouse.presign_upload/4`): the plug serves and takes only what
+      (`Storehouse.presign_upload/4`, and in parts,
+      `Storehouse.presign_multipart/4`): the plug serves and takes only what
       it signed. Give one from the environment in production, as the
       endpoint's `secret_key_base` is:
 
@@ -116,6 +117,30 @@ defmodule Storehouse.Local do
       def stream_close(stream), do: Storehouse.Local.stream_close(stream)
       @impl true
       def stream_abort(stream), do: Storehouse.Local.stream_abort(stream)
+      @impl true
+      def multipart_start(key, meta), do: Storehouse.Local.multipart_start(config(), key, meta)
+      @impl true
+      def multipart_sign(key, upload_id, number, opts),
+        do: Storehouse.Local.multipart_sign(config(), key, upload_id, number, opts)
+
+      @impl true
+      def multipart_put(key, upload_id, number, body),
+        do: Storehouse.Local.multipart_put(config(), key, upload_id, number, body)
+
+      @impl true
+      def multipart_parts(key, upload_id),
+        do: Storehouse.Local.multipart_parts(config(), key, upload_id)
+
+      @impl true
+      def multipart_complete(key, upload_id, parts),
+        do: Storehouse.Local.multipart_complete(config(), key, upload_id, parts)
+
+      @impl true
+      def multipart_abort(key, upload_id),
+        do: Storehouse.Local.multipart_abort(config(), key, upload_id)
+
+      @impl true
+      def multipart_uploads(prefix), do: Storehouse.Local.multipart_uploads(config(), prefix)
     end
   end
 
@@ -125,6 +150,11 @@ defmodule Storehouse.Local do
 
   # A file `stream_open/2` writes to, until `stream_close/1` renames it.
   @part ~r/\.part-\d+\z/
+
+  # Under the root, on the files' disk; no key can name it (keys have no `@`).
+  @multipart "@multipart"
+  @upload_id ~r/\A[A-Za-z0-9_-]{22}\z/
+  @part_number ~r/\A[0-9]+\z/
 
   @impl Storehouse.Adapter
   def put(key, path, meta), do: put(config(), key, path, meta)
@@ -227,7 +257,7 @@ defmodule Storehouse.Local do
     with {:ok, _path} <- path(c, key) do
       expires = System.system_time(:second) + Keyword.get(opts, :expires_in, 600)
       type = Map.fetch!(meta, :content_type)
-      bytes = Map.fetch!(meta, :bytes)
+      bytes = signed_size(meta)
       checksum = meta[:checksum]
       signature = sign(c, ["PUT", key, expires, type, bytes] ++ List.wrap(checksum))
 
@@ -240,6 +270,29 @@ defmodule Storehouse.Local do
        %{method: "PUT", url: url(c, key) <> "?" <> query, headers: %{"content-type" => type}}}
     end
   end
+
+  @doc false
+  # The size an upload is signed for: exact, or at most (`"max:<bytes>"`).
+  def signed_size(%{bytes: nil, max_bytes: max}) when is_integer(max), do: "max:#{max}"
+  def signed_size(%{bytes: bytes}), do: bytes
+
+  @doc false
+  # `{:exactly, bytes}` or `{:at_most, bytes}`, from the signed size.
+  def parse_signed_size("max:" <> max) do
+    case Integer.parse(max) do
+      {max, ""} when max > 0 -> {:at_most, max}
+      _other -> :error
+    end
+  end
+
+  def parse_signed_size(bytes) when is_binary(bytes) do
+    case Integer.parse(bytes) do
+      {bytes, ""} when bytes >= 0 -> {:exactly, bytes}
+      _other -> :error
+    end
+  end
+
+  def parse_signed_size(_bytes), do: :error
 
   @impl Storehouse.Adapter
   def signed_url(key, opts), do: signed_url(config(), key, opts)
@@ -354,7 +407,9 @@ defmodule Storehouse.Local do
       |> Enum.flat_map(fn path ->
         key = Path.relative_to(path, root)
 
-        with true <- String.starts_with?(key, prefix) and not Regex.match?(@part, key),
+        with true <-
+               String.starts_with?(key, prefix) and not Regex.match?(@part, key) and
+                 not String.starts_with?(key, @multipart <> "/"),
              true <- is_nil(start) or key > start,
              {:ok, %File.Stat{type: :regular, size: size, mtime: mtime}} <-
                File.stat(path, time: :posix) do
@@ -423,6 +478,204 @@ defmodule Storehouse.Local do
       _removed = File.rm(part)
       :ok
     end
+  end
+
+  @impl Storehouse.Adapter
+  def multipart_start(key, meta), do: multipart_start(config(), key, meta)
+
+  @doc false
+  def multipart_start(c, key, meta) do
+    with {:ok, _path} <- path(c, key) do
+      id = Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
+      dir = upload_dir(c, id)
+
+      upload = %{
+        "key" => key,
+        "content_type" => Map.get(meta, :content_type, "application/octet-stream"),
+        "started_at" => DateTime.to_iso8601(DateTime.utc_now())
+      }
+
+      with :ok <- File.mkdir_p(dir),
+           :ok <- File.write(Path.join(dir, "upload.json"), Storehouse.JSON.encode!(upload)),
+           do: {:ok, id}
+    end
+  end
+
+  @impl Storehouse.Adapter
+  def multipart_sign(key, upload_id, number, opts),
+    do: multipart_sign(config(), key, upload_id, number, opts)
+
+  @doc false
+  def multipart_sign(c, key, upload_id, number, opts) do
+    with {:ok, _dir, _upload} <- upload(c, key, upload_id) do
+      expires = System.system_time(:second) + Keyword.get(opts, :expires_in, 3_600)
+      {bytes, checksum} = {opts[:bytes], opts[:checksum]}
+      signature = sign(c, part_signed(key, upload_id, number, expires, bytes, checksum))
+
+      query =
+        %{
+          "upload_id" => upload_id,
+          "part" => number,
+          "expires" => expires,
+          "signature" => signature
+        }
+        |> then(&if bytes, do: Map.put(&1, "bytes", bytes), else: &1)
+        |> then(&if checksum, do: Map.put(&1, "checksum", checksum), else: &1)
+        |> URI.encode_query()
+
+      headers = if checksum, do: %{"x-amz-checksum-sha256" => checksum}, else: %{}
+      {:ok, %{method: "PUT", url: url(c, key) <> "?" <> query, headers: headers}}
+    end
+  end
+
+  @doc false
+  def part_signed(key, upload_id, number, expires, bytes, checksum),
+    do: ["PART", key, upload_id, number, expires, bytes || "", checksum || ""]
+
+  @impl Storehouse.Adapter
+  def multipart_put(key, upload_id, number, body),
+    do: multipart_put(config(), key, upload_id, number, body)
+
+  @doc false
+  def multipart_put(c, key, upload_id, number, body) do
+    with {:ok, dir, _upload} <- upload(c, key, upload_id),
+         received = part_receiving(dir, number),
+         :ok <- File.write(received, body) do
+      part_received(dir, number, received)
+    end
+  end
+
+  @doc false
+  def part_receiving(dir, number),
+    do: Path.join(dir, "#{number}.receiving-#{System.unique_integer([:positive])}")
+
+  @doc false
+  def part_received(dir, number, received) do
+    checksum = Storehouse.checksum(received)
+    bytes = File.stat!(received).size
+
+    with :ok <- File.write(Path.join(dir, "#{number}.sha256"), checksum),
+         :ok <- File.rename(received, Path.join(dir, Integer.to_string(number))) do
+      {:ok, %{number: number, etag: checksum, bytes: bytes, checksum: checksum}}
+    else
+      error ->
+        File.rm(received)
+        error
+    end
+  end
+
+  @doc false
+  def upload(c, key, upload_id) do
+    with true <- is_binary(upload_id) and Regex.match?(@upload_id, upload_id),
+         dir = upload_dir(c, upload_id),
+         {:ok, json} <- File.read(Path.join(dir, "upload.json")),
+         {:ok, %{"key" => ^key} = upload} <- Storehouse.JSON.decode(json) do
+      {:ok, dir, upload}
+    else
+      _other -> {:error, :enoent}
+    end
+  end
+
+  defp upload_dir(c, upload_id), do: Path.join([root(c), @multipart, upload_id])
+
+  @impl Storehouse.Adapter
+  def multipart_parts(key, upload_id), do: multipart_parts(config(), key, upload_id)
+
+  @doc false
+  def multipart_parts(c, key, upload_id) do
+    with {:ok, dir, _upload} <- upload(c, key, upload_id),
+         {:ok, names} <- File.ls(dir) do
+      parts =
+        for name <- names,
+            Regex.match?(@part_number, name),
+            {:ok, %File.Stat{size: bytes}} <- [File.stat(Path.join(dir, name))],
+            {:ok, checksum} <- [File.read(Path.join(dir, name <> ".sha256"))] do
+          number = String.to_integer(name)
+          %{number: number, etag: checksum, bytes: bytes, checksum: checksum}
+        end
+
+      {:ok, Enum.sort_by(parts, & &1.number)}
+    end
+  end
+
+  @impl Storehouse.Adapter
+  def multipart_complete(key, upload_id, parts),
+    do: multipart_complete(config(), key, upload_id, parts)
+
+  @doc false
+  def multipart_complete(c, key, upload_id, parts) do
+    with {:ok, dir, _upload} <- upload(c, key, upload_id),
+         {:ok, path} <- path(c, key),
+         :ok <- File.mkdir_p(Path.dirname(path)),
+         :ok <- join(dir, parts, path) do
+      File.rm_rf(dir)
+      :ok
+    end
+  end
+
+  defp join(dir, parts, path) do
+    joined = path <> ".part-" <> Integer.to_string(System.unique_integer([:positive]))
+
+    result =
+      with {:ok, :ok} <- File.open(joined, [:write, :binary], &append_parts(&1, dir, parts)),
+           do: place(joined, path)
+
+    case result do
+      :ok -> :ok
+      {:ok, error} -> discard_joined(joined, error)
+      error -> discard_joined(joined, error)
+    end
+  end
+
+  defp discard_joined(joined, error) do
+    File.rm(joined)
+    error
+  end
+
+  defp append_parts(io, dir, parts) do
+    Enum.reduce_while(Enum.sort_by(parts, & &1.number), :ok, fn part, :ok ->
+      source = Path.join(dir, Integer.to_string(part.number))
+
+      with {:ok, %File.Stat{size: size}} when size == part.bytes <- File.stat(source),
+           {:ok, _copied} <- :file.copy(source, io) do
+        {:cont, :ok}
+      else
+        _other -> {:halt, {:error, {:missing_parts, [part.number]}}}
+      end
+    end)
+  end
+
+  @impl Storehouse.Adapter
+  def multipart_abort(key, upload_id), do: multipart_abort(config(), key, upload_id)
+
+  @doc false
+  def multipart_abort(c, key, upload_id) do
+    case upload(c, key, upload_id) do
+      {:ok, dir, _upload} ->
+        File.rm_rf(dir)
+        :ok
+
+      {:error, :enoent} ->
+        :ok
+    end
+  end
+
+  @impl Storehouse.Adapter
+  def multipart_uploads(prefix), do: multipart_uploads(config(), prefix)
+
+  @doc false
+  def multipart_uploads(c, prefix) do
+    uploads =
+      for dir <- Path.wildcard(Path.join([root(c), @multipart, "*"])),
+          id = Path.basename(dir),
+          {:ok, json} <- [File.read(Path.join(dir, "upload.json"))],
+          {:ok, %{"key" => key, "started_at" => started}} <- [Storehouse.JSON.decode(json)],
+          String.starts_with?(key, prefix),
+          {:ok, started_at, _offset} <- [DateTime.from_iso8601(started)] do
+        %{key: key, upload_id: id, started_at: started_at}
+      end
+
+    {:ok, uploads}
   end
 
   @impl Storehouse.Adapter

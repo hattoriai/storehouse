@@ -155,6 +155,33 @@ defmodule Storehouse.Local.Plug do
     end
   end
 
+  @max_part 5 * 1024 * 1024 * 1024
+
+  defp upload(%{query_params: %{"upload_id" => upload_id}} = conn, segments, opts) do
+    key = Enum.join(segments, "/")
+    params = conn.query_params
+    {bytes, checksum} = {params["bytes"], params["checksum"]}
+
+    with true <- Enum.all?(segments, &Storehouse.valid_segment?/1) || 400,
+         {number, ""} when number in 1..10_000 <- Integer.parse(params["part"] || ""),
+         true <-
+           Local.signed?(
+             opts[:config],
+             Local.part_signed(key, upload_id, number, params["expires"], bytes, checksum),
+             params["expires"],
+             params["signature"]
+           ) || 403,
+         {:ok, dir, _upload} <- Local.upload(opts[:config], key, upload_id),
+         {:ok, conn} <- receive_part(conn, dir, number, part_size(bytes), checksum) do
+      conn |> send_resp(200, "") |> halt()
+    else
+      status when is_integer(status) -> halt_with(conn, status)
+      {:error, :enoent} -> halt_with(conn, 404)
+      {:error, conn, status} -> halt_with(conn, status)
+      _other -> halt_with(conn, 400)
+    end
+  end
+
   defp upload(conn, segments, opts) do
     key = Enum.join(segments, "/")
     params = conn.query_params
@@ -170,7 +197,7 @@ defmodule Storehouse.Local.Plug do
              params["signature"]
            ) ||
              403,
-         {bytes, ""} <- Integer.parse(params["bytes"]),
+         {_mode, _limit} = size <- Local.parse_signed_size(params["bytes"]),
          true <- content_type(conn) == type || 400,
          root =
            opts |> Keyword.get_lazy(:root, fn -> Local.root(opts[:config]) end) |> Path.expand(),
@@ -178,7 +205,7 @@ defmodule Storehouse.Local.Plug do
          true <- String.starts_with?(path, root <> "/") || 400,
          false <- File.exists?(path) && 409,
          :ok <- File.mkdir_p(Path.dirname(path)),
-         {:ok, conn} <- receive_file(conn, path, bytes, params["checksum"]) do
+         {:ok, conn} <- receive_file(conn, path, size, params["checksum"]) do
       conn |> send_resp(200, "") |> halt()
     else
       status when is_integer(status) -> halt_with(conn, status)
@@ -197,11 +224,11 @@ defmodule Storehouse.Local.Plug do
   # The body, to a file beside the key's, then in its place: of `bytes`
   # bytes exactly, and of the checksum signed, when one was, as S3 checks
   # it (a 400 then, as S3's BadDigest).
-  defp receive_file(conn, path, bytes, checksum) do
+  defp receive_file(conn, path, {mode, limit}, checksum) do
     part = path <> ".part-" <> Integer.to_string(System.unique_integer([:positive]))
 
-    case File.open(part, [:write, :binary], &read_into(conn, &1, bytes, 0)) do
-      {:ok, {:ok, conn, ^bytes}} ->
+    case File.open(part, [:write, :binary], &read_into(conn, &1, limit, 0)) do
+      {:ok, {:ok, conn, size}} when mode == :at_most or size == limit ->
         with true <- is_nil(checksum) or Storehouse.checksum(part) == checksum,
              :ok <- Local.place(part, path) do
           {:ok, conn}
@@ -217,6 +244,40 @@ defmodule Storehouse.Local.Plug do
 
       {:ok, {:error, conn}} ->
         discard(part, conn, 400)
+
+      {:error, _reason} ->
+        {:error, conn, 500}
+    end
+  end
+
+  # Unsigned, a part may be up to S3's largest.
+  defp part_size(nil), do: {:at_most, @max_part}
+
+  defp part_size(bytes) do
+    case Integer.parse(bytes) do
+      {bytes, ""} when bytes in 0..@max_part -> {:exactly, bytes}
+      _other -> {:exactly, -1}
+    end
+  end
+
+  defp receive_part(conn, dir, number, {mode, limit}, checksum) do
+    received = Local.part_receiving(dir, number)
+
+    case File.open(received, [:write, :binary], &read_into(conn, &1, limit, 0)) do
+      {:ok, {:ok, conn, size}} when mode == :at_most or size == limit ->
+        with true <- is_nil(checksum) or Storehouse.checksum(received) == checksum,
+             {:ok, _part} <- Local.part_received(dir, number, received) do
+          {:ok, conn}
+        else
+          false -> discard(received, conn, 400)
+          {:error, _reason} -> discard(received, conn, 500)
+        end
+
+      {:ok, {:ok, conn, _other}} ->
+        discard(received, conn, 400)
+
+      {:ok, {:error, conn}} ->
+        discard(received, conn, 400)
 
       {:error, _reason} ->
         {:error, conn, 500}
