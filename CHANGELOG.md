@@ -69,6 +69,24 @@ differently:
 
 ### Changed
 
+- The JavaScript client (`@hattoriai/storehouse/client`):
+  - the files of one `add` are presigned in one request once all their
+    checksums are read (each went alone when their hashes finished at
+    different times);
+  - `subscribe`, `getSnapshot` and `clear`: the uploads as frozen
+    records, for any framework's store (React's `useSyncExternalStore`);
+  - `upload.retry()`; a request to the app is tried again after a
+    network error, a `429` or a `5xx`, after its `Retry-After`;
+  - `add(files, {meta})` gives each file's presign and register a
+    `"meta"`; `Storehouse.Plug.Register`'s `:then` of three arguments has
+    the request's items;
+  - a lone upload is registered at once, not 400 ms later;
+  - `dimensions/1` reads an image's size from its header (JPEG with its
+    EXIF orientation, PNG, GIF, WebP), not by decoding it;
+  - `headers` may be a function; types for the app's JSON, error codes,
+    and the snapshot.
+- The npm package has types for its main entry (the LiveView uploader),
+  `default` conditions, `sideEffects: false`, and a README of its own.
 - `Storehouse.fetch/2` streams the download straight into a store that
   streams (S3, the local disk), with nothing on the app's disk: its first
   bytes are checked before the rest is sent on, and a file refused, or

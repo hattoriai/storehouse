@@ -344,6 +344,24 @@ defmodule Storehouse.BatchTest do
              }
     end
 
+    test "register's :then of three takes the request's items, with each one's meta" do
+      {:ok, [{:ok, upload}]} = presign([item("h.jpg", @harbour, "image/jpeg")], adapter: Memory)
+      200 = Memory.put_upload(upload, @harbour)
+
+      records = fn _conn, results, items ->
+        for {{:ok, file}, item} <- Enum.zip(results, items),
+            do: %{"key" => file.key, "story" => item["meta"]["story"]}
+      end
+
+      body = %{
+        "uploads" => [%{"key" => upload.key, "token" => upload.token, "meta" => %{"story" => 7}}]
+      }
+
+      conn = post(Register, [adapter: Memory, then: records], Storehouse.JSON.encode!(body))
+
+      assert json(conn) == %{"uploads" => [%{"key" => upload.key, "story" => 7}]}
+    end
+
     test "a body that is not a batch, a batch too large, and a GET" do
       assert post(Presign, [adapter: Memory], "{not json").status == 400
       assert post(Presign, [adapter: Memory], ~s({"files": []})).status == 400

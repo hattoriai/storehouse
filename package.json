@@ -10,23 +10,40 @@
   "homepage": "https://github.com/hattoriai/storehouse",
   "module": "./priv/static/storehouse.js",
   "main": "./priv/static/storehouse.cjs.js",
+  "types": "./priv/static/storehouse.d.ts",
   "exports": {
     ".": {
+      "types": "./priv/static/storehouse.d.ts",
       "import": "./priv/static/storehouse.js",
-      "require": "./priv/static/storehouse.cjs.js"
+      "require": "./priv/static/storehouse.cjs.js",
+      "default": "./priv/static/storehouse.js"
     },
     "./client": {
       "types": "./priv/static/storehouse-client.d.mts",
-      "import": "./priv/static/storehouse-client.mjs"
-    }
+      "import": "./priv/static/storehouse-client.mjs",
+      "default": "./priv/static/storehouse-client.mjs"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "priv/static/storehouse.js",
     "priv/static/storehouse.cjs.js",
+    "priv/static/storehouse.d.ts",
     "priv/static/storehouse-client.mjs",
     "priv/static/storehouse-client.d.mts",
     "README.md",
     "LICENSE"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "upload",
+    "uploads",
+    "direct upload",
+    "s3",
+    "multipart",
+    "phoenix",
+    "liveview",
+    "files"
   ],
   "publishConfig": {
     "access": "public"
