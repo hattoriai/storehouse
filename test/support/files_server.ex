@@ -19,6 +19,26 @@ defmodule StorehouseTest.FilesServer do
     |> send_file(200, Path.join(@fixtures, "harbour.jpg"))
   end
 
+  # A ZIP of a megabyte, larger than the head the store checks first, a
+  # chunk at a time: the same bytes each time (`big_zip/0`).
+  get "/big.zip" do
+    conn = conn |> put_resp_content_type("application/zip") |> send_chunked(200)
+    data = big_zip()
+
+    Enum.reduce_while(0..15, conn, fn n, conn ->
+      case chunk(conn, binary_part(data, n * 65_536, 65_536)) do
+        {:ok, conn} -> {:cont, conn}
+        {:error, _closed} -> {:halt, conn}
+      end
+    end)
+  end
+
+  @doc "The bytes of `/big.zip`."
+  def big_zip do
+    <<"PK", 3, 4>> <>
+      binary_part(:binary.copy(:binary.list_to_bin(Enum.to_list(0..250)), 4_200), 0, 1_048_572)
+  end
+
   get "/page.png" do
     conn |> put_resp_content_type("text/html") |> send_resp(200, "<script>alert(1)</script>")
   end

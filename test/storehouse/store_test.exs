@@ -9,6 +9,26 @@ defmodule Storehouse.StoreTest do
 
   defp fixture(name), do: Path.join(@fixtures, name)
 
+  # The local store, telling the test how a file came to it: whole, from a
+  # file on the app's disk (`put/3`), or as a stream.
+  defmodule Told do
+    @moduledoc false
+    alias Storehouse.Local
+
+    def put(key, path, meta), do: tell({:put, key}, Local.put(key, path, meta))
+    def url(key), do: Local.url(key)
+    def delete(key), do: Local.delete(key)
+    def stream_open(key, meta), do: tell({:stream_open, key}, Local.stream_open(key, meta))
+    def stream_write(stream, data), do: Local.stream_write(stream, data)
+    def stream_close(stream), do: Local.stream_close(stream)
+    def stream_abort(stream), do: Local.stream_abort(stream)
+
+    defp tell(message, result) do
+      send(Process.get(:"$callers", [self()]) |> List.last(), message)
+      result
+    end
+  end
+
   setup do
     root = Path.join(System.tmp_dir!(), "storehouse-store-#{System.unique_integer([:positive])}")
     Application.put_env(:storehouse, Storehouse.Local, root: root)
@@ -137,6 +157,74 @@ defmodule Storehouse.StoreTest do
 
       assert Path.wildcard(Path.join(System.tmp_dir!(), "storehouse-*"))
              |> Enum.filter(&File.regular?/1) == []
+    end
+
+    test "a large file goes straight into the store, with nothing on the app's disk", %{
+      base: base,
+      root: root
+    } do
+      tmp = Path.join(System.tmp_dir!(), "storehouse-tmp-#{System.unique_integer([:positive])}")
+      Application.put_env(:storehouse, :tmp_dir, tmp)
+      on_exit(fn -> Application.delete_env(:storehouse, :tmp_dir) end)
+
+      assert {:ok, file} =
+               Storehouse.fetch(base <> "/big.zip",
+                 hosts: ["127.0.0.1"],
+                 http: true,
+                 adapter: Told
+               )
+
+      # Given to the store as a stream, never whole from a file here.
+      assert_received {:stream_open, key} when key == file.key
+      refute_received {:put, _key}
+
+      data = StorehouseTest.FilesServer.big_zip()
+      assert %{name: "big.zip", content_type: "application/zip", bytes: 1_048_576} = file
+      assert file.checksum == Base.encode64(:crypto.hash(:sha256, data))
+      assert File.read!(Path.join(root, file.key)) == data
+      # Not one byte was written to the temporary directory.
+      refute File.exists?(tmp)
+    end
+
+    test "streamed: a file refused after its first bytes, or one there already, does not stay",
+         %{base: base, root: root} do
+      opts = [hosts: ["127.0.0.1"], http: true]
+
+      files = fn ->
+        root |> Path.join("**/*") |> Path.wildcard() |> Enum.filter(&File.regular?/1)
+      end
+
+      assert {:error, :not_accepted} =
+               Storehouse.fetch(base <> "/big.zip", [accept: Storehouse.Check.images()] ++ opts)
+
+      assert {:error, :storage_full} =
+               Storehouse.fetch(base <> "/big.zip", [room: 500_000] ++ opts)
+
+      assert files.() == []
+
+      {:ok, first} = Storehouse.fetch(base <> "/big.zip", opts)
+      existing = fn checksum -> if checksum == first.checksum, do: first end
+
+      assert {:existing, ^first} =
+               Storehouse.fetch(base <> "/big.zip", [existing: existing] ++ opts)
+
+      assert files.() == [Path.join(root, first.key)]
+    end
+
+    test "with :analyze, downloaded to tmp_dir/0 first, and deleted from there", %{base: base} do
+      tmp = Path.join(System.tmp_dir!(), "storehouse-tmp-#{System.unique_integer([:positive])}")
+      Application.put_env(:storehouse, :tmp_dir, tmp)
+      on_exit(fn -> Application.delete_env(:storehouse, :tmp_dir) end)
+
+      assert {:ok, %{analysis: %{"size" => _}}} =
+               Storehouse.fetch(base <> "/harbour.jpg",
+                 hosts: ["127.0.0.1"],
+                 http: true,
+                 analyze: [Storehouse.Analyzer.Size]
+               )
+
+      assert File.dir?(tmp)
+      assert File.ls!(tmp) == []
     end
 
     test "no answer is read past :max_bytes, whatever its status, nor past :timeout", %{

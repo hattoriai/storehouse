@@ -162,7 +162,7 @@ defmodule Storehouse.Analyzer do
 
       true ->
         path =
-          Path.join(System.tmp_dir!(), "storehouse-analyze-#{System.unique_integer([:positive])}")
+          Storehouse.tmp_path("analyze")
 
         try do
           with :ok <- Storehouse.download(file, path, Keyword.take(opts, [:adapter, :max_bytes])),

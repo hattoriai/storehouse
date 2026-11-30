@@ -33,8 +33,18 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   too: a tus upload to the local disk no longer waits whole in the
   system's temporary directory.
 
+- `config :storehouse, tmp_dir:`: the directory of the files Storehouse
+  writes to the app's disk for a while (an image analyzed or rendered,
+  a download with `:analyze`), on a disk of its own for large files
+  (`Storehouse.tmp_dir/0`). The default is the system's.
+
 ### Changed
 
+- `Storehouse.fetch/2` streams the download straight into a store that
+  streams (S3, the local disk), with nothing on the app's disk: its first
+  bytes are checked before the rest is sent on, and a file refused, or
+  the same as one of `:existing`, does not stay. With `:analyze` or
+  `:preview`, it is downloaded to `tmp_dir/0` first, as before.
 - Office documents are checked by their contents, not by the browser's
   claim. A ZIP is a Word, Excel or PowerPoint document (`.docx`, `.xlsx`,
   `.pptx`) when it has that document's main part (`word/document.xml`,

@@ -65,7 +65,7 @@ defmodule Storehouse.Analyzer.EditMetadata do
   end
 
   defp edit(file, path, changes, opts) do
-    to = Path.join(System.tmp_dir!(), "storehouse-edited-#{System.unique_integer([:positive])}")
+    to = Storehouse.tmp_path("edited")
     editor = MetadataEditor.editor(opts)
 
     case edited(editor, path, to, file.content_type, changes) do
