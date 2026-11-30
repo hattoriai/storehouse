@@ -11,7 +11,7 @@ if Code.ensure_loaded?(Ecto.Type) do
           field :photos, {:array, Storehouse.Ecto.File}, default: []
         end
 
-        # The migration: JSON columns, on PostgreSQL, MySQL and SQLite
+        # The migration
         add :avatar, :map
         add :photos, :map
 
