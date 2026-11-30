@@ -66,7 +66,8 @@ defmodule Storehouse.Adapter do
   @type meta :: %{
           optional(:name) => String.t(),
           optional(:content_type) => String.t(),
-          optional(:bytes) => non_neg_integer(),
+          optional(:bytes) => non_neg_integer() | nil,
+          optional(:max_bytes) => pos_integer() | nil,
           optional(:checksum) => String.t(),
           optional(:cache_control) => String.t()
         }
@@ -95,7 +96,8 @@ defmodule Storehouse.Adapter do
   @doc """
   An upload of the file with `key` that a browser makes itself, without
   the store's keys, valid `opts[:expires_in]` seconds: of `meta.bytes`
-  bytes exactly, of the type `meta.content_type`. Optional: a store
+  bytes exactly, of the type `meta.content_type`; with `meta.bytes` `nil`,
+  of any size up to `meta.max_bytes`, which a store that can bounds. Optional: a store
   without it takes its files through the app (`Storehouse.store/2`).
   See `Storehouse.presign_upload/4`.
   """

@@ -257,7 +257,7 @@ defmodule Storehouse.Local do
     with {:ok, _path} <- path(c, key) do
       expires = System.system_time(:second) + Keyword.get(opts, :expires_in, 600)
       type = Map.fetch!(meta, :content_type)
-      bytes = Map.fetch!(meta, :bytes)
+      bytes = signed_size(meta)
       checksum = meta[:checksum]
       signature = sign(c, ["PUT", key, expires, type, bytes] ++ List.wrap(checksum))
 
@@ -270,6 +270,29 @@ defmodule Storehouse.Local do
        %{method: "PUT", url: url(c, key) <> "?" <> query, headers: %{"content-type" => type}}}
     end
   end
+
+  @doc false
+  # The size an upload is signed for: exact, or at most (`"max:<bytes>"`).
+  def signed_size(%{bytes: nil, max_bytes: max}) when is_integer(max), do: "max:#{max}"
+  def signed_size(%{bytes: bytes}), do: bytes
+
+  @doc false
+  # `{:exactly, bytes}` or `{:at_most, bytes}`, from the signed size.
+  def parse_signed_size("max:" <> max) do
+    case Integer.parse(max) do
+      {max, ""} when max > 0 -> {:at_most, max}
+      _other -> :error
+    end
+  end
+
+  def parse_signed_size(bytes) when is_binary(bytes) do
+    case Integer.parse(bytes) do
+      {bytes, ""} when bytes >= 0 -> {:exactly, bytes}
+      _other -> :error
+    end
+  end
+
+  def parse_signed_size(_bytes), do: :error
 
   @impl Storehouse.Adapter
   def signed_url(key, opts), do: signed_url(config(), key, opts)

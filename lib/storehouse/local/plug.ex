@@ -197,7 +197,7 @@ defmodule Storehouse.Local.Plug do
              params["signature"]
            ) ||
              403,
-         {bytes, ""} <- Integer.parse(params["bytes"]),
+         {_mode, _limit} = size <- Local.parse_signed_size(params["bytes"]),
          true <- content_type(conn) == type || 400,
          root =
            opts |> Keyword.get_lazy(:root, fn -> Local.root(opts[:config]) end) |> Path.expand(),
@@ -205,7 +205,7 @@ defmodule Storehouse.Local.Plug do
          true <- String.starts_with?(path, root <> "/") || 400,
          false <- File.exists?(path) && 409,
          :ok <- File.mkdir_p(Path.dirname(path)),
-         {:ok, conn} <- receive_file(conn, path, bytes, params["checksum"]) do
+         {:ok, conn} <- receive_file(conn, path, size, params["checksum"]) do
       conn |> send_resp(200, "") |> halt()
     else
       status when is_integer(status) -> halt_with(conn, status)
@@ -224,11 +224,11 @@ defmodule Storehouse.Local.Plug do
   # The body, to a file beside the key's, then in its place: of `bytes`
   # bytes exactly, and of the checksum signed, when one was, as S3 checks
   # it (a 400 then, as S3's BadDigest).
-  defp receive_file(conn, path, bytes, checksum) do
+  defp receive_file(conn, path, {mode, limit}, checksum) do
     part = path <> ".part-" <> Integer.to_string(System.unique_integer([:positive]))
 
-    case File.open(part, [:write, :binary], &read_into(conn, &1, bytes, 0)) do
-      {:ok, {:ok, conn, ^bytes}} ->
+    case File.open(part, [:write, :binary], &read_into(conn, &1, limit, 0)) do
+      {:ok, {:ok, conn, size}} when mode == :at_most or size == limit ->
         with true <- is_nil(checksum) or Storehouse.checksum(part) == checksum,
              :ok <- Local.place(part, path) do
           {:ok, conn}
