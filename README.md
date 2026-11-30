@@ -96,7 +96,7 @@ The [Stores](guides/stores.md) guide sets up S3, development and tests.
 ## What you get
 
 * **Files checked by their bytes.** Images, camera photos (HEIC, AVIF,
-  DNG), PDF, MP4 and WebM video, ZIP and Office files. An HTML page renamed `.png` is
+  DNG), PDF, MP4, WebM and QuickTime video, ZIP and Office files. An HTML page renamed `.png` is
   refused or sent as a download. → [Serving](guides/serving.md)
 * **Your choice of store.** The local disk, S3 and the stores that speak
   its API, or your own. Several at once, and files copied between them.

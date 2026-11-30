@@ -83,7 +83,7 @@ defmodule Storehouse.Archive do
 
   # Formats that do not shrink: compressed already.
   @stored_types ~w(image/jpeg image/png image/gif image/webp image/heic image/heif image/avif
-                   video/mp4 video/webm application/pdf application/zip) ++
+                   video/mp4 video/webm video/quicktime application/pdf application/zip) ++
                   Enum.filter(
                     Storehouse.Check.types(),
                     &String.starts_with?(&1, "application/vnd.")
