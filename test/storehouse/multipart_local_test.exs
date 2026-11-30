@@ -1,6 +1,4 @@
 defmodule Storehouse.MultipartLocalTest do
-  # Very large files sent from the browser in parts to the local disk:
-  # signed PUTs to Storehouse.Local.Plug, as S3 takes them.
   use ExUnit.Case, async: false
 
   import Plug.Test
@@ -33,7 +31,6 @@ defmodule Storehouse.MultipartLocalTest do
         do: {n, binary_part(data, offset, min(size, byte_size(data) - offset))}
   end
 
-  # The browser's PUT of a signed URL, to the store's plug.
   defp put(%{url: url, headers: headers}, body) do
     conn =
       Enum.reduce(headers, conn(:put, url, body), fn {k, v}, conn ->
@@ -74,24 +71,20 @@ defmodule Storehouse.MultipartLocalTest do
     upload = Map.put(upload, :bytes, byte_size(data))
     [one, two, three] = chunks(data, 5 * @mib)
 
-    # Two parts, then the browser reloads.
     for {signed, {_n, part}} <- Enum.zip(sign(upload, [one, two]), [one, two]),
         do: assert(put(signed, part) == 200)
 
     assert {:ok, [%{number: 1}, %{number: 2}]} =
              Storehouse.multipart_parts(upload.key, upload.upload_id, adapter: Local)
 
-    # A part signed again and sent again takes the first one's place.
     [again] = sign(upload, [two])
     assert put(again, elem(two, 1)) == 200
 
-    # Not done yet: what is missing is said, and nothing is at the key.
     assert {:error, {:missing_parts, [3]}} =
              Storehouse.complete_multipart(upload.key, upload.upload_id, byte_size(data),
                adapter: Local
              )
 
-    # An upload in parts is never a file of the store.
     assert {:ok, files} = Storehouse.list("", adapter: Local)
     assert Enum.to_list(files) == []
 
@@ -115,11 +108,9 @@ defmodule Storehouse.MultipartLocalTest do
     [{1, part} | _rest] = chunks(data, 5 * @mib)
     [signed] = sign(upload, [{1, part}])
 
-    # Other bytes than the checksum signed, and another size than signed.
     assert put(signed, :binary.copy("x", byte_size(part))) == 400
     assert put(signed, binary_part(part, 0, 100)) == 400
 
-    # The signature tampered with, and another key's URL.
     assert put(%{signed | url: String.replace(signed.url, "part=1", "part=2")}, part) == 403
 
     other =
@@ -129,7 +120,6 @@ defmodule Storehouse.MultipartLocalTest do
 
     assert {:ok, []} = Storehouse.multipart_parts(upload.key, upload.upload_id, adapter: Local)
 
-    # Signed for an upload that is not there (given up meanwhile).
     :ok = Storehouse.abort_multipart(upload.key, upload.upload_id, adapter: Local)
     assert put(signed, part) == 404
   end
@@ -154,7 +144,6 @@ defmodule Storehouse.MultipartLocalTest do
     assert File.ls!(Path.join(root, "@multipart")) == []
     assert {:ok, []} = Local.multipart_uploads("")
 
-    # Given up twice, and an id that is not one: nothing to do.
     assert :ok = Storehouse.abort_multipart(upload.key, upload.upload_id, adapter: Local)
     assert :ok = Storehouse.abort_multipart(upload.key, "../../etc", adapter: Local)
   end
@@ -163,7 +152,6 @@ defmodule Storehouse.MultipartLocalTest do
     {:ok, young} = start(zip(6 * @mib))
     {:ok, old} = start(zip(6 * @mib))
 
-    # Started two days ago.
     upload_json = Path.join([root, "@multipart", old.upload_id, "upload.json"])
     started = DateTime.utc_now() |> DateTime.add(-2 * 86_400) |> DateTime.to_iso8601()
     upload = upload_json |> File.read!() |> Storehouse.JSON.decode!()

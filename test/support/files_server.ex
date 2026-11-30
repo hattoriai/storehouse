@@ -19,8 +19,6 @@ defmodule StorehouseTest.FilesServer do
     |> send_file(200, Path.join(@fixtures, "harbour.jpg"))
   end
 
-  # A ZIP of a megabyte, larger than the head the store checks first, a
-  # chunk at a time: the same bytes each time (`big_zip/0`).
   get "/big.zip" do
     conn = conn |> put_resp_content_type("application/zip") |> send_chunked(200)
     data = big_zip()

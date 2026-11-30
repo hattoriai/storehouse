@@ -151,7 +151,7 @@ defmodule Storehouse.Local do
   # A file `stream_open/2` writes to, until `stream_close/1` renames it.
   @part ~r/\.part-\d+\z/
 
-  # The directory of the uploads in parts, under the root: no key has an `@`.
+  # Under the root, on the files' disk; no key can name it (keys have no `@`).
   @multipart "@multipart"
   @upload_id ~r/\A[A-Za-z0-9_-]{22}\z/
   @part_number ~r/\A[0-9]+\z/
@@ -457,12 +457,6 @@ defmodule Storehouse.Local do
     end
   end
 
-  # Uploads in parts (`Storehouse.presign_multipart/4`): each upload's
-  # parts in a directory of its own under the root, `@multipart/<id>/`,
-  # with the upload's key and type in `upload.json`. No key names it (a key
-  # has no `@`): it is never listed or served, and it is on the files' disk,
-  # for the rename that puts the file in place.
-
   @impl Storehouse.Adapter
   def multipart_start(key, meta), do: multipart_start(config(), key, meta)
 
@@ -489,9 +483,6 @@ defmodule Storehouse.Local do
     do: multipart_sign(config(), key, upload_id, number, opts)
 
   @doc false
-  # A PUT of the part to `Storehouse.Local.Plug`, at the key's URL, signed
-  # with its size and checksum when they are given: the plug takes only
-  # those bytes.
   def multipart_sign(c, key, upload_id, number, opts) do
     with {:ok, _dir, _upload} <- upload(c, key, upload_id) do
       expires = System.system_time(:second) + Keyword.get(opts, :expires_in, 3_600)
@@ -515,7 +506,6 @@ defmodule Storehouse.Local do
   end
 
   @doc false
-  # What a part's URL signs: Storehouse.Local.Plug checks it again.
   def part_signed(key, upload_id, number, expires, bytes, checksum),
     do: ["PART", key, upload_id, number, expires, bytes || "", checksum || ""]
 
@@ -533,14 +523,10 @@ defmodule Storehouse.Local do
   end
 
   @doc false
-  # Where a part is written as it comes, beside its place: the plug's and
-  # `multipart_put/5`'s.
   def part_receiving(dir, number),
     do: Path.join(dir, "#{number}.receiving-#{System.unique_integer([:positive])}")
 
   @doc false
-  # A part written: its checksum kept beside it, and then it in its place.
-  # A part sent again takes the place of the first.
   def part_received(dir, number, received) do
     checksum = Storehouse.checksum(received)
     bytes = File.stat!(received).size
@@ -556,8 +542,6 @@ defmodule Storehouse.Local do
   end
 
   @doc false
-  # The directory of an upload of `key`: `{:ok, dir, upload}`, else
-  # `{:error, :enoent}`, for an id that is not one, or another key's.
   def upload(c, key, upload_id) do
     with true <- is_binary(upload_id) and Regex.match?(@upload_id, upload_id),
          dir = upload_dir(c, upload_id),
@@ -596,8 +580,6 @@ defmodule Storehouse.Local do
     do: multipart_complete(config(), key, upload_id, parts)
 
   @doc false
-  # The parts one after another, in a file beside the key's, then in its
-  # place, as a put is; the upload's directory then goes.
   def multipart_complete(c, key, upload_id, parts) do
     with {:ok, dir, _upload} <- upload(c, key, upload_id),
          {:ok, path} <- path(c, key),
@@ -608,7 +590,6 @@ defmodule Storehouse.Local do
     end
   end
 
-  # The parts in a file beside `path`, then in its place.
   defp join(dir, parts, path) do
     joined = path <> ".part-" <> Integer.to_string(System.unique_integer([:positive]))
 
@@ -660,8 +641,6 @@ defmodule Storehouse.Local do
   def multipart_uploads(prefix), do: multipart_uploads(config(), prefix)
 
   @doc false
-  # The uploads started under `prefix` and neither completed nor given up:
-  # the sweeper gives up those it finds too old.
   def multipart_uploads(c, prefix) do
     uploads =
       for dir <- Path.wildcard(Path.join([root(c), @multipart, "*"])),

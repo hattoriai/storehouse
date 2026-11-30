@@ -3,7 +3,6 @@
 // checked, and what came of it printed as JSON.
 import { createUploadQueue } from "../../priv/static/storehouse-client.mjs";
 
-// The app's address, and its multipart endpoint: the bucket's by default.
 const [base, multipartUrl = "/files/multipart"] = process.argv.slice(2);
 const absolute = (url) => new URL(url, base).toString();
 
