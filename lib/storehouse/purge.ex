@@ -13,7 +13,8 @@ defmodule Storehouse.Purge do
         base_url: "https://example.com"
 
   After `Storehouse.delete/2` of a file (a file replaced is the old one
-  deleted), the purger is given its URLs, its variants' URLs and its
+  deleted), or after `Storehouse.Analyzer.EditMetadata` rewrites one (the
+  one exception to a file that never changes), the purger is given its URLs, its variants' URLs and its
   cache tag, once. After `Storehouse.delete_prefix/2` (an account's files),
   the prefix's URLs, for a CDN that purges by prefix. It runs as a job of
   the app's runner (`Storehouse.Runner`), tried again when the CDN fails,

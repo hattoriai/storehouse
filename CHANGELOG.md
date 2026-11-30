@@ -7,6 +7,30 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-30
+
+A phone's videos are recognised, and a photo whose metadata is edited in
+place no longer stays in a CDN as it was.
+
+### Fixed
+
+- QuickTime video (`.mov`, what an iPhone records) is recognised from
+  its bytes as `video/quicktime`, stored with a `.mov` key and served
+  inline, as MP4 is. Before, it was `application/octet-stream`, so an
+  upload that accepted `video/quicktime`, as the examples of
+  `Storehouse.Plug.Multipart`, `Storehouse.Tus.Plug` and the "Uploads from
+  any client" guide do, was refused.
+- `Storehouse.Analyzer.EditMetadata` purges a file it rewrites from a CDN
+  in front (`Storehouse.Purge`), as a deleted file is. A file's key names
+  bytes that never change, so a CDN caches it for a year: after `strip:
+  :gps`, it went on serving the photo with its location.
+
+### Documentation
+
+- The README's comparison is checked against each library's code as of
+  November 2026, and corrected where it was wrong; the install snippet
+  says `~> 0.4`; the JavaScript client is on npm.
+
 ## [0.4.1] - 2026-11-30
 
 Storehouse requires the Plug and Vix releases that fix their latest

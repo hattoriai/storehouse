@@ -30,6 +30,10 @@ defmodule Storehouse.Analyzer.EditMetadata do
   is `:skipped` and the file left as it is. A file the editor cannot read
   fails the step, with why, and the stored file is left as it was.
 
+  A file rewritten is purged from a CDN in front (`Storehouse.Purge`), as
+  a deleted file is: its URLs, its variants' and its cache tag. A browser
+  that cached it keeps its copy until it expires.
+
   Its result: `"changed"`, whether the file was rewritten; and when it
   was, its `"bytes"` and `"checksum"` now, and what was done
   (`"stripped"`, `"put"`). The steps after it read the edited file.
@@ -66,7 +70,7 @@ defmodule Storehouse.Analyzer.EditMetadata do
 
     case edited(editor, path, to, file.content_type, changes) do
       :ok ->
-        written(file, path, to, changes, opts[:adapter])
+        written(file, path, to, changes, opts)
 
       :unchanged ->
         {:ok, %{"changed" => false}}
@@ -91,13 +95,17 @@ defmodule Storehouse.Analyzer.EditMetadata do
 
   # The edited file over the original, from the temporary file the steps
   # after this one read; unless the edit changed no byte.
-  defp written(file, path, to, changes, adapter) do
+  # A CDN in front may have kept the file as it was (its key's file is
+  # cached as one that never changes): it is purged, as a deleted file's is.
+  defp written(file, path, to, changes, opts) do
+    adapter = opts[:adapter]
     checksum = Storehouse.checksum(to)
 
     with false <- checksum == Storehouse.checksum(path),
          bytes = File.stat!(to).size,
          meta = %{content_type: file.content_type, bytes: bytes, checksum: checksum},
          {:ok, _url} <- adapter.put(file.key, to, meta) do
+      Storehouse.Purge.deleted(file.key, opts)
       done = %{"changed" => true, "bytes" => bytes, "checksum" => checksum}
       {:ok, Map.merge(done(changes), done), to}
     else

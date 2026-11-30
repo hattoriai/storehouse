@@ -67,6 +67,31 @@ defmodule Storehouse.PurgeTest do
     assert request.prefixes == []
   end
 
+  test "a file whose metadata is edited in place: purged as a deleted one is" do
+    camera = Path.expand("../fixtures/exif/camera.jpg", __DIR__)
+    {:ok, file} = Storehouse.store(camera, adapter: Memory, owner: "accounts/7")
+    refute_received {:purged, _store}
+
+    {:ok, _file} =
+      Storehouse.analyze(file, [{Storehouse.Analyzer.EditMetadata, strip: :gps}], adapter: Memory)
+
+    assert_received {:purged, request}
+    refute_received {:purged, _another}
+    assert "https://cdn.example.com/memory/#{file.key}" in request.urls
+    assert request.tags == [Purge.cache_tag(file.key)]
+  end
+
+  test "an edit that changes no byte purges nothing" do
+    camera = Path.expand("../fixtures/exif/camera.jpg", __DIR__)
+    {:ok, file} = Storehouse.store(camera, adapter: Memory, owner: "accounts/7")
+    step = [{Storehouse.Analyzer.EditMetadata, strip: :gps}]
+    {:ok, file} = Storehouse.analyze(file, step, adapter: Memory)
+    assert_received {:purged, _first}
+
+    {:ok, _file} = Storehouse.analyze(file, step, adapter: Memory, force: true)
+    refute_received {:purged, _second}
+  end
+
   test "the files under a prefix deleted: the prefix's URLs", %{original: file} do
     assert {:ok, 1} = Storehouse.delete_prefix("accounts/7/", adapter: Memory)
 

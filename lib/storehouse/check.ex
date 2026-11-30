@@ -21,8 +21,9 @@ defmodule Storehouse.Check do
     * MP4 video (`video/mp4`), from its `ftyp` box with an MP4 brand
       (`isom`, `mp41`, `mp42`, `avc1`, `M4V `, …), and WebM video
       (`video/webm`), from its EBML header with the `webm` document type.
-      A QuickTime (`.mov`), Matroska (`.mkv`) or audio-only (`M4A `) file
-      is not in the list.
+      QuickTime video (`video/quicktime`, a phone's `.mov`), from its
+      `ftyp` box with the `qt  ` brand. A Matroska (`.mkv`) or audio-only
+      (`M4A `) file is not in the list.
     * ZIP files (`PK\\x03\\x04`): the Office Open XML and OpenDocument
       types when the browser claims one of them, else `application/zip`.
     * The older Office files (the OLE2 signature): `application/msword`,
@@ -63,6 +64,7 @@ defmodule Storehouse.Check do
     "application/pdf" => ".pdf",
     "video/mp4" => ".mp4",
     "video/webm" => ".webm",
+    "video/quicktime" => ".mov",
     "text/plain" => ".txt",
     "application/zip" => ".zip",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => ".docx",
@@ -99,12 +101,13 @@ defmodule Storehouse.Check do
     "image/tiff",
     "application/pdf",
     "video/mp4",
-    "video/webm"
+    "video/webm",
+    "video/quicktime"
   ]
 
   # The major and compatible brands of an MP4 file's `ftyp` box. QuickTime
-  # (`qt  `), audio-only (`M4A `, `M4B `) and HEIF/AVIF image brands are not
-  # MP4 video.
+  # (`qt  `) is its own type; audio-only (`M4A `, `M4B `) and HEIF/AVIF
+  # image brands are not video.
   @mp4_brands [
     "isom",
     "iso2",
@@ -122,7 +125,7 @@ defmodule Storehouse.Check do
     "M4VP",
     "msnv"
   ]
-  @not_video_brands ["qt  ", "M4A ", "M4B ", "M4P ", "heic", "heix", "mif1", "msf1", "avif"]
+  @not_video_brands ["M4A ", "M4B ", "M4P ", "heic", "heix", "mif1", "msf1", "avif"]
 
   @by_extension @extensions
                 |> Map.new(fn {type, ext} -> {ext, type} end)
@@ -311,6 +314,7 @@ defmodule Storehouse.Check do
   defp other_type(<<size::32, "ftyp", major::binary-size(4), _minor::32, rest::binary>>, _claim)
        when size >= 16 do
     cond do
+      major == "qt  " -> "video/quicktime"
       major in @not_video_brands -> @octet
       Enum.any?([major | brands(rest, size - 16)], &(&1 in @mp4_brands)) -> "video/mp4"
       true -> @octet

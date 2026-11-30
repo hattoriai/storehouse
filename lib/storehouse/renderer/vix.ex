@@ -5,7 +5,7 @@ if Code.ensure_loaded?(Vix.Vips.Operation) do
     (`Storehouse.Renderer`): the default renderer when Vix is loaded.
 
         # mix.exs
-        {:vix, "~> 0.31"}
+        {:vix, "~> 0.43"}
 
     An image is shrunk as it is loaded, never decoded whole when it need
     not be: a 6000 × 4000 JPEG made 1280 wide is read at an eighth of its

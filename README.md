@@ -32,7 +32,7 @@ You need Elixir 1.17+. `Storehouse.Live` also needs Phoenix LiveView
 Add Storehouse to the deps in `mix.exs`:
 
 ```elixir
-{:storehouse, "~> 0.3"}
+{:storehouse, "~> 0.4"}
 ```
 
 On Elixir 1.17, add `{:jason, "~> 1.4"}` too. 1.18 and later have their
@@ -96,8 +96,8 @@ The [Stores](guides/stores.md) guide sets up S3, development and tests.
 ## What you get
 
 * **Files checked by their bytes.** Images, camera photos (HEIC, AVIF,
-  DNG), PDF, video, ZIP and Office files. An HTML page renamed `.png` is
-  refused or sent as a download. → [Serving](guides/serving.md)
+  DNG), PDF, MP4, WebM and QuickTime video, ZIP and Office files. An HTML
+  page renamed `.png` is refused or sent as a download. → [Serving](guides/serving.md)
 * **Your choice of store.** The local disk, S3 and the stores that speak
   its API, or your own. Several at once, and files copied between them.
   → [Stores](guides/stores.md)
@@ -113,7 +113,9 @@ The [Stores](guides/stores.md) guide sets up S3, development and tests.
   libvips or imgproxy, and a tiny preview while a photo loads.
   → [Variants](guides/variants.md), [After the upload](guides/analysis.md)
 * **Any frontend.** JSON endpoints and a JavaScript client for React,
-  Vue or a native app, and tus for Uppy and mobile clients.
+  Vue or a native app (on npm as
+  [`@hattoriai/storehouse`](https://www.npmjs.com/package/@hattoriai/storehouse)),
+  and tus for Uppy and mobile clients.
   → [Uploads from any client](guides/any_client.md)
 * **Work in the background.** Analysis, deletions and mirrors run on
   Oban, or on a process of your app's. → [Work out of the request](guides/background.md)
@@ -138,34 +140,37 @@ The full list is in [Features](guides/features.md).
 
 ## How Storehouse compares
 
-The Elixir libraries that keep an app's files, as their documentation and
-code describe them in October 2026. A correction is welcome as an issue.
+The Elixir libraries that keep an app's files, as their code describes
+them in November 2026. Capsule's column includes its companion packages,
+capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 
-| | Storehouse 0.2 | [Waffle](https://hex.pm/packages/waffle) 2.0 | [Capsule](https://hex.pm/packages/capsule) 1.0 | [phx_media_library](https://hex.pm/packages/phx_media_library) 0.10 | [attached](https://hex.pm/packages/attached) 0.2 |
+| | Storehouse 0.4 | [Waffle](https://hex.pm/packages/waffle) 2.1 | [Capsule](https://hex.pm/packages/capsule) 1.0 | [phx_media_library](https://hex.pm/packages/phx_media_library) 0.10 | [attached](https://hex.pm/packages/attached) 0.2 |
 |---|---|---|---|---|---|
-| Type checked from the bytes | Yes | No (extension) | No | Partly | Partly |
-| Safe serving headers | Yes | No | No | No | No |
-| CDN cache headers and purges | Yes | No | No | Partly | No |
+| Type checked from the bytes | Yes | No | No | Yes | Partly |
+| Safe serving headers | Yes | No | No | Partly | No |
+| CDN cache headers and purges | Yes | Partly | No | Partly | Partly |
 | Private files through the app | Yes | No | No | Yes | No |
+| Signed URLs that expire | Yes | Yes | No | Yes | Yes |
 | Uploads straight to the store | Yes | No | No | Yes | Partly |
-| Streamed uploads, no temporary file | Yes | No | No | No | No |
-| Temporary until saved | Yes | No | Partly | Partly | No |
+| Streamed uploads, no temporary file | Yes | Partly | No | No | No |
+| Temporary until saved | Yes | No | Partly | Partly | Partly |
 | Checksums | Yes | No | No | Yes | Yes |
-| Files from a URL | Yes | Yes | No | No | No |
-| LiveView uploads | Yes | No | No | Partly | No |
-| Reading files back | Yes | Yes | Yes | Yes | Yes |
+| Files from a URL | Yes | Yes | Yes | Yes | No |
+| LiveView uploads | Yes | Yes | No | Yes | Partly |
+| Reading files back | Yes | No | Yes | Yes | Yes |
 | Your own metadata | Yes | No | Yes | Yes | Yes |
 | Photo metadata edited without re-encoding | Yes | No | No | No | No |
-| Several stores at once | Yes | Per uploader | Per file | Yes | No |
+| Several stores at once | Yes | Partly | Yes | Yes | No |
 | Background processing | Yes | No | No | Yes | Yes |
-| Variants | Yes | At upload | No | Yes | On demand |
+| Variants | Yes | Yes | No | Yes | Yes |
 | Placeholders | Yes | No | No | Yes | No |
+| PDF and video previews | No | No | No | Yes | Yes |
 | A table of files | Optional | No | No | Yes | Yes |
 | Duplicate uploads detected | Yes | No | No | No | No |
 | JavaScript client, non-LiveView endpoints | Yes | No | No | Partly | No |
 | Resumable and multipart uploads | Yes | No | No | No | No |
 | In-memory store for tests | Yes | No | Yes | Yes | No |
-| Dependencies | Plug, Req, Telemetry | Req, ImageMagick | None | Several | Oban, Vix |
+| Required dependencies | Plug, Req, Telemetry | None | None | Ecto SQL, Req, MIME, Telemetry | Ecto SQL, Oban, Plug, Jason |
 
 ## Roadmap
 
