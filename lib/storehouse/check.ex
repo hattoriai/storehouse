@@ -86,7 +86,6 @@ defmodule Storehouse.Check do
 
   @ole_types ["application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint"]
 
-  # The main part of an Office Open XML document, by its type.
   @ooxml_parts %{
     "word/document.xml" =>
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -101,8 +100,7 @@ defmodule Storehouse.Check do
     "application/vnd.oasis.opendocument.presentation"
   ]
 
-  # The streams of an older Office file's directory, in UTF-16: a Word or
-  # PowerPoint file may hold an Excel workbook, so theirs come first.
+  # In UTF-16. Word and PowerPoint first: either may embed a workbook.
   @ole_streams [
     {:unicode.characters_to_binary("WordDocument", :utf8, {:utf16, :little}),
      "application/msword"},
@@ -362,12 +360,8 @@ defmodule Storehouse.Check do
 
   defp other_type(_head, _claim), do: @octet
 
-  # A ZIP file is an Office document by its parts: an OpenDocument's first
-  # entry, `mimetype`, stored as it is, names its type; an Office Open XML
-  # document has its main part (`word/document.xml`, …), wherever it is.
-  # The names are read at each local header in the head, so that a ZIP
-  # written as a stream (no sizes in its headers) is read too. One with
-  # macros (a `vbaProject.bin`) is none of the three: a ZIP.
+  # Names are read at every local header signature: a ZIP written as a
+  # stream has no sizes in its local headers to skip by.
   defp zip_type(head) do
     names = zip_names(head)
 
@@ -385,8 +379,6 @@ defmodule Storehouse.Check do
         do: name
   end
 
-  # A local header: its signature, 22 bytes, the name's length and the
-  # extra field's, then the name.
   defp zip_name(
          <<"PK", 3, 4, _fields::binary-size(22), length::little-16, _extra::little-16,
            name::binary-size(length), _rest::binary>>
@@ -407,10 +399,7 @@ defmodule Storehouse.Check do
 
   defp odf_type(_head), do: nil
 
-  # An older Office file (a compound file) is one by the stream its
-  # directory names: `WordDocument`, `PowerPoint Document`, `Workbook`.
-  # A directory past the head (a large file's, at its end) cannot be read
-  # here: the browser's claim stands, as one of the three.
+  # A large file's directory can be past the head: the claim stands then.
   defp ole_type(head, claim) do
     case Enum.find(@ole_streams, fn {stream, _type} -> :binary.match(head, stream) != :nomatch end) do
       {_stream, type} -> type
@@ -418,8 +407,7 @@ defmodule Storehouse.Check do
     end
   end
 
-  # The compound file's header: its sector size (a power of two, at 0x1E)
-  # and its first directory sector (at 0x30).
+  # Sector shift at 0x1E, first directory sector at 0x30.
   defp ole_directory_in?(
          <<_::binary-size(0x1E), shift::little-16, _::binary-size(16), first::little-32,
            _rest::binary>> = head

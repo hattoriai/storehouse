@@ -153,15 +153,12 @@ defmodule Storehouse.CheckTest do
     assert %{content_type: "application/octet-stream"} = describe_bytes(dir, "no", @docx)
   end
 
-  # Documents made by LibreOffice and by python-docx and python-pptx: their
-  # parts in the orders those write them.
   test "Office documents by their contents, whatever the browser claims" do
     office = Path.expand("../fixtures/office", __DIR__)
 
     for {file, type} <- [
           {"libreoffice.docx", @docx},
           {"word.docx", @docx},
-          # Written as a stream: its local headers have no sizes.
           {"streamed.docx", @docx},
           {"sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
           {"deck.pptx",
@@ -171,7 +168,6 @@ defmodule Storehouse.CheckTest do
           {"deck.odp", "application/vnd.oasis.opendocument.presentation"},
           {"doc.doc", "application/msword"},
           {"sheet.xls", "application/vnd.ms-excel"},
-          # A ZIP renamed .docx, and a document with macros named .docx.
           {"plain.zip", "application/zip"},
           {"macro.docx", "application/zip"}
         ],
@@ -187,12 +183,10 @@ defmodule Storehouse.CheckTest do
         0::size(16)-unit(8), first_directory_sector::little-32, 0::size(1024)-unit(8)>>
     end
 
-    # Its directory at the end of a large file, past what was read.
     far = header.(100_000)
     assert %{content_type: "application/msword"} = describe_bytes(dir, far, "application/msword")
     assert %{content_type: "application/octet-stream"} = describe_bytes(dir, far, "text/html")
 
-    # Its directory read, and no Office stream in it: none of the three.
     near = header.(0)
 
     assert %{content_type: "application/octet-stream"} =
