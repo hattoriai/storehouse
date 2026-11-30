@@ -43,6 +43,8 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
     import Ecto.Changeset
 
+    alias Storehouse.Jobs.Release
+
     require Ecto.Query
 
     @messages %{
@@ -334,8 +336,14 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
     @doc """
     `repo.update/2`, then the files it replaced or removed are deleted from
-    the store. Inside a transaction, they are not: delete `replaced/2`'s
-    after it commits.
+    the store.
+
+    Inside a transaction, they are deleted once it has committed: a job of
+    the app's runner (`Storehouse.Runner`) deletes each file the record no
+    longer has, and waits for the commit while it still has it. After a
+    rollback, the record keeps its files, and the job deletes none. With
+    `Storehouse.Runner.Oban` on the same repo, the job is kept in the
+    transaction itself, so a rollback takes it away too.
     """
     @spec update(module(), Ecto.Changeset.t(), keyword()) ::
             {:ok, struct()} | {:error, Ecto.Changeset.t()}
@@ -343,12 +351,59 @@ if Code.ensure_loaded?(Ecto.Changeset) do
       {analyze, opts} = Keyword.pop(opts, :analyze, [])
 
       with {:ok, saved} <- repo.update(changeset, opts) do
-        unless repo.in_transaction?() do
+        if repo.in_transaction?() do
+          release_by_field(repo, saved, &replaced_in(changeset, saved, &1), opts)
+        else
           delete_by_field(saved, &replaced_in(changeset, saved, &1), opts)
           analyze_new(repo, changeset.data, saved, analyze, opts)
         end
 
         {:ok, saved}
+      end
+    end
+
+    # Inside a transaction: each field's files deleted once it has
+    # committed, by a job that checks the record no longer has them.
+    defp release_by_field(repo, record, files_of, opts) do
+      for field <- file_fields(record),
+          keys = Enum.map(files_of.(field), & &1.key),
+          keys != [] do
+        store = store_opts(record, field, opts)[:adapter]
+        repo |> Release.job(record, field, keys, store) |> after_commit(opts)
+      end
+
+      :ok
+    end
+
+    # A job of the app's runner, which runs it in another process, after
+    # the transaction: Oban's commits with it, Storehouse.Runner.Memory's
+    # process reads what is committed. Without that process, the memory
+    # runner would run it here, in the transaction, before it commits: it
+    # runs in a process of its own instead, tried again with backoff.
+    defp after_commit(job, opts) do
+      if inline?(Storehouse.Runner.resolve(opts[:runner])),
+        do: Task.start(fn -> retried(job, 1) end),
+        else: Storehouse.Runner.enqueue(job, opts)
+    end
+
+    # Storehouse.Runner.Memory without its process: it runs jobs in the caller.
+    defp inline?({Storehouse.Runner.Memory, opts}),
+      do: is_nil(GenServer.whereis(Keyword.get(opts, :name, Storehouse.Runner.Memory)))
+
+    defp inline?(_runner), do: false
+
+    defp retried(job, attempt) do
+      Process.sleep(min(100 * Integer.pow(2, attempt - 1), 30_000))
+
+      case Storehouse.Job.run(job) do
+        :ok ->
+          :ok
+
+        {:error, reason} when attempt >= job.max_attempts ->
+          Storehouse.Job.discarded(job, reason, attempt)
+
+        {:error, _reason} ->
+          retried(job, attempt + 1)
       end
     end
 
@@ -598,8 +653,8 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
     @doc """
     `repo.delete/2`, then the record's files are deleted from the store.
-    Inside a transaction, they are not: delete `files/1`'s after it
-    commits.
+    Inside a transaction, they are deleted once it has committed, as
+    `update/3`'s are: after a rollback, the record and its files stay.
     """
     @spec delete(module(), struct() | Ecto.Changeset.t(), keyword()) ::
             {:ok, struct()} | {:error, Ecto.Changeset.t()}
@@ -607,8 +662,9 @@ if Code.ensure_loaded?(Ecto.Changeset) do
       record = with %Ecto.Changeset{data: data} <- record_or_changeset, do: data
 
       with {:ok, deleted} <- repo.delete(record_or_changeset, opts) do
-        unless repo.in_transaction?(),
-          do: delete_by_field(record, &List.wrap(Map.get(record, &1)), opts)
+        if repo.in_transaction?(),
+          do: release_by_field(repo, record, &List.wrap(Map.get(record, &1)), opts),
+          else: delete_by_field(record, &List.wrap(Map.get(record, &1)), opts)
 
         {:ok, deleted}
       end

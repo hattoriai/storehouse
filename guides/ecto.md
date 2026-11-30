@@ -217,19 +217,41 @@ every file where it was. Each deletion is a job of the app's runner,
 tried again when the store fails (`Storehouse.delete_later/2`, and
 [Work out of the request](background.md)).
 
-Inside a transaction of yours, they are not deleted (the transaction
-could still roll back): delete them after it commits.
+Inside a transaction of yours, they are deleted once it has committed:
+the job reads the record again, and deletes only the files it no longer
+has. While the transaction has not committed, the record still has them,
+and the job waits; after a rollback, the record keeps them for good, and
+the job deletes none.
 
 ```elixir
-{:ok, user} =
-  Repo.transaction(fn ->
-    {:ok, user} = Repo.update(changeset)
-    # ...
-    user
-  end)
-
-Storehouse.Ecto.delete_files(Storehouse.Ecto.replaced(changeset, user))
+Repo.transaction(fn ->
+  {:ok, user} = Storehouse.Ecto.update(Repo, changeset)
+  # ... the old avatar is deleted once this commits.
+  user
+end)
 ```
+
+With `Storehouse.Runner.Oban` on the same repo, the job is kept in the
+transaction itself: a rollback takes it away too.
+
+A record saved with `Repo.update/2`, or deleted with `Repo.delete/2` or
+in SQL, keeps no track of its files: they stay in the store. Find them
+with the orphans, below.
+
+## Files no record has
+
+`mix storehouse.orphans` lists the files of a store that no record has,
+and `--delete` deletes them (`Storehouse.Ecto.Orphans`):
+
+```sh
+mix storehouse.orphans --repo MyApp.Repo \
+  --field MyApp.User:avatar --field MyApp.User:photos --library MyApp.Photo
+```
+
+Give every field of files and every library of the app: a file of a
+source left out is taken for an orphan. A file newer than a day
+(`--older-than`, in seconds), a temporary file, an expiring one and a
+variant are never orphans. Look at the list before `--delete`.
 
 ## A store of the field's own
 
