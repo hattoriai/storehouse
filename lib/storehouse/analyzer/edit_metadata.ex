@@ -95,8 +95,6 @@ defmodule Storehouse.Analyzer.EditMetadata do
 
   # The edited file over the original, from the temporary file the steps
   # after this one read; unless the edit changed no byte.
-  # A CDN in front may have kept the file as it was (its key's file is
-  # cached as one that never changes): it is purged, as a deleted file's is.
   defp written(file, path, to, changes, opts) do
     adapter = opts[:adapter]
     checksum = Storehouse.checksum(to)
