@@ -7,6 +7,24 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+A PDF and a video have a preview, and thumbnails drawn from it; files go
+on MySQL and SQLite as on PostgreSQL; large files go to the local disk in
+parts; and the files no record has are found.
+
+To upgrade from 0.4, nothing in an app's code changes. Three things work
+differently:
+
+- An Office document is one by its contents: a ZIP that only claims to be
+  a `.docx` is `application/zip`, and refused where only documents are
+  taken.
+- `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
+  the files the record let go of once it commits. An app that deleted
+  them itself after the commit can stop: deleting them twice is harmless.
+- `Storehouse.fetch/2` streams a download into the store, where it did
+  into a temporary file.
+
 ### Added
 
 - `Storehouse.Ecto` runs on MySQL (8.0.13 or later) and SQLite, as on
@@ -16,13 +34,11 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   `Storehouse.Ecto.Migrations` makes the library's tables on all three:
   on MySQL, the indexed columns are `VARCHAR`s (a key of up to 512
   characters). On PostgreSQL the tables are as before.
-
 - `Storehouse.Ecto.Orphans` and `mix storehouse.orphans`: the files of a
   store that no record has (left by a `Repo.update/2`, a `DELETE` in SQL,
   or a job given up), listed, and deleted with `--delete`. Files newer
   than a day, temporary, expiring and variants are never orphans; the
   records are read again before anything is deleted.
-
 - `Storehouse.Local` takes uploads in parts, as `Storehouse.S3` does:
   `Storehouse.presign_multipart/4`, `Storehouse.Plug.Multipart` and the
   JavaScript client send a large file to the local disk a part at a time,
@@ -32,7 +48,6 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   uploads never completed. `Storehouse.Tus.Plug` sends its parts there
   too: a tus upload to the local disk no longer waits whole in the
   system's temporary directory.
-
 - Previews: `Storehouse.Analyzer.Preview` makes a PDF's first page and a
   video's frame (MP4, WebM, QuickTime) a JPEG of at most 1600 pixels a
   side, with Poppler's `pdftoppm` and FFmpeg, each run for at most a
