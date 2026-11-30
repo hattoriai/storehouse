@@ -153,8 +153,6 @@ defmodule Storehouse.StoreTest do
 
       assert {:error, {:http, 404}} = Storehouse.fetch(base <> "/none.png", opts)
 
-      # No download left behind: fetch/2's own files (other tests' steps may
-      # be drawing theirs meanwhile).
       assert Path.wildcard(Path.join(System.tmp_dir!(), "storehouse-fetch-*")) == []
     end
 

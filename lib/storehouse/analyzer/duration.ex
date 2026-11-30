@@ -24,7 +24,6 @@ defmodule Storehouse.Analyzer.Duration do
   def analyze(_file, _path, _opts), do: :skip
 
   @doc false
-  # The length of the media at `path`, in seconds.
   def seconds(path, opts) do
     args = ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path]
 
