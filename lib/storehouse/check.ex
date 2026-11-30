@@ -24,11 +24,16 @@ defmodule Storehouse.Check do
       QuickTime video (`video/quicktime`, a phone's `.mov`), from its
       `ftyp` box with the `qt  ` brand. A Matroska (`.mkv`) or audio-only
       (`M4A `) file is not in the list.
-    * ZIP files (`PK\\x03\\x04`): the Office Open XML and OpenDocument
-      types when the browser claims one of them, else `application/zip`.
+    * ZIP files (`PK\\x03\\x04`), and the Office documents that are ZIP
+      files, by their parts: Word, Excel and PowerPoint (`.docx`, `.xlsx`,
+      `.pptx`) by their main part (`word/document.xml`, …), OpenDocument
+      (`.odt`, `.ods`, `.odp`) by its `mimetype` entry. One with macros (a
+      `vbaProject.bin`), or any other ZIP, is `application/zip`.
     * The older Office files (the OLE2 signature): `application/msword`,
-      `application/vnd.ms-excel` or `application/vnd.ms-powerpoint` when the
-      browser claims one of them.
+      `application/vnd.ms-excel` or `application/vnd.ms-powerpoint` by the
+      stream their directory names. A large file's directory may be past
+      the start of the file read here: the browser's claim of one of the
+      three stands then.
     * `text/plain`, only when the browser claims it and the start of the
       file is valid UTF-8 with no NUL byte.
 
@@ -79,16 +84,34 @@ defmodule Storehouse.Check do
     @octet => ".bin"
   }
 
-  @zip_types [
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  @ole_types ["application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint"]
+
+  # The main part of an Office Open XML document, by its type.
+  @ooxml_parts %{
+    "word/document.xml" =>
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xl/workbook.xml" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ppt/presentation.xml" =>
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  }
+
+  @odf_types [
     "application/vnd.oasis.opendocument.text",
     "application/vnd.oasis.opendocument.spreadsheet",
     "application/vnd.oasis.opendocument.presentation"
   ]
 
-  @ole_types ["application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint"]
+  # The streams of an older Office file's directory, in UTF-16: a Word or
+  # PowerPoint file may hold an Excel workbook, so theirs come first.
+  @ole_streams [
+    {:unicode.characters_to_binary("WordDocument", :utf8, {:utf16, :little}),
+     "application/msword"},
+    {:unicode.characters_to_binary("PowerPoint Document", :utf8, {:utf16, :little}),
+     "application/vnd.ms-powerpoint"},
+    {:unicode.characters_to_binary("Workbook", :utf8, {:utf16, :little}),
+     "application/vnd.ms-excel"},
+    {:unicode.characters_to_binary("Book", :utf8, {:utf16, :little}), "application/vnd.ms-excel"}
+  ]
 
   @inline [
     "image/png",
@@ -325,17 +348,86 @@ defmodule Storehouse.Check do
     if ebml_doc_type(rest) == "webm", do: "video/webm", else: @octet
   end
 
-  defp other_type(<<"PK", 3, 4, _rest::binary>>, claim),
-    do: if(claim in @zip_types, do: claim, else: "application/zip")
+  defp other_type(<<"PK", 3, 4, _rest::binary>> = head, _claim), do: zip_type(head)
 
-  defp other_type(<<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, _rest::binary>>, claim),
-    do: if(claim in @ole_types, do: claim, else: @octet)
+  defp other_type(
+         <<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, _rest::binary>> = head,
+         claim
+       ),
+       do: ole_type(head, claim)
 
   defp other_type(head, "text/plain") do
     if text?(head), do: "text/plain", else: @octet
   end
 
   defp other_type(_head, _claim), do: @octet
+
+  # A ZIP file is an Office document by its parts: an OpenDocument's first
+  # entry, `mimetype`, stored as it is, names its type; an Office Open XML
+  # document has its main part (`word/document.xml`, …), wherever it is.
+  # The names are read at each local header in the head, so that a ZIP
+  # written as a stream (no sizes in its headers) is read too. One with
+  # macros (a `vbaProject.bin`) is none of the three: a ZIP.
+  defp zip_type(head) do
+    names = zip_names(head)
+
+    cond do
+      type = odf_type(head) -> type
+      Enum.any?(names, &String.ends_with?(&1, "/vbaProject.bin")) -> "application/zip"
+      type = Enum.find_value(names, &Map.get(@ooxml_parts, &1)) -> type
+      true -> "application/zip"
+    end
+  end
+
+  defp zip_names(head) do
+    for {at, _length} <- :binary.matches(head, <<"PK", 3, 4>>),
+        name = zip_name(binary_part(head, at, byte_size(head) - at)),
+        do: name
+  end
+
+  # A local header: its signature, 22 bytes, the name's length and the
+  # extra field's, then the name.
+  defp zip_name(
+         <<"PK", 3, 4, _fields::binary-size(22), length::little-16, _extra::little-16,
+           name::binary-size(length), _rest::binary>>
+       ),
+       do: name
+
+  defp zip_name(_header), do: nil
+
+  defp odf_type(
+         <<"PK", 3, 4, _version::16, _flags::16, 0::little-16, _time::32, _crc::32,
+           size::little-32, _size::32, 8::little-16, extra::little-16, "mimetype", rest::binary>>
+       ) do
+    with <<_extra::binary-size(^extra), type::binary-size(^size), _rest::binary>> <- rest,
+         true <- type in @odf_types,
+         do: type,
+         else: (_other -> nil)
+  end
+
+  defp odf_type(_head), do: nil
+
+  # An older Office file (a compound file) is one by the stream its
+  # directory names: `WordDocument`, `PowerPoint Document`, `Workbook`.
+  # A directory past the head (a large file's, at its end) cannot be read
+  # here: the browser's claim stands, as one of the three.
+  defp ole_type(head, claim) do
+    case Enum.find(@ole_streams, fn {stream, _type} -> :binary.match(head, stream) != :nomatch end) do
+      {_stream, type} -> type
+      nil -> if claim in @ole_types and not ole_directory_in?(head), do: claim, else: @octet
+    end
+  end
+
+  # The compound file's header: its sector size (a power of two, at 0x1E)
+  # and its first directory sector (at 0x30).
+  defp ole_directory_in?(
+         <<_::binary-size(0x1E), shift::little-16, _::binary-size(16), first::little-32,
+           _rest::binary>> = head
+       )
+       when shift in 7..16,
+       do: (first + 1) * (1 <<< shift) < byte_size(head)
+
+  defp ole_directory_in?(_head), do: false
 
   # The compatible brands of an `ftyp` box: 4 bytes each, in `length` bytes.
   defp brands(rest, length) do

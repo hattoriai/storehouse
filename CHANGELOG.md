@@ -25,6 +25,15 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ### Changed
 
+- Office documents are checked by their contents, not by the browser's
+  claim. A ZIP is a Word, Excel or PowerPoint document (`.docx`, `.xlsx`,
+  `.pptx`) when it has that document's main part (`word/document.xml`,
+  …), and an OpenDocument (`.odt`, `.ods`, `.odp`) when its `mimetype`
+  entry says so; any other ZIP, one renamed `.docx` or one with macros,
+  is `application/zip`. An older Office file (`.doc`, `.xls`, `.ppt`) is
+  one by the stream its directory names, and only the claim of a large
+  one, whose directory is past the start read, stands. A document is
+  found with no claim too, or with another.
 - `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
   the files the record let go of once it has committed. Before, they
   deleted none, and the app had to after the commit. A job reads the
