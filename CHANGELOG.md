@@ -61,6 +61,13 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   nothing. With `Storehouse.Runner.Oban` on the same repo, the job is in
   the transaction itself.
 
+### Documentation
+
+- The Serving guide says what a bucket sends with a file (its type, and
+  `attachment` for what a browser should not show), what it cannot
+  (`nosniff`, a CSP), when that matters (a bucket on a host of your own
+  site), and how a CDN in front adds them.
+
 ### Fixed
 
 - `Storehouse.Ecto.Usage.record/4` counts the usages it adds itself:

@@ -37,6 +37,35 @@ A path with a segment that is not a valid key segment gives `400`; a key
 with no regular file (a directory, a symbolic link) gives `404`. Do not
 serve the directory with `Plug.Static`: it sends none of these headers.
 
+## Files the bucket serves
+
+A file of `Storehouse.S3` is served by the bucket, or by a CDN in front
+of it, not by the plug. Each file is put with its checked type
+(`Content-Type`) and `Content-Disposition: attachment` for every type
+that is not an image, a PDF or a video, and the bucket sends both with
+it. S3 has no way to send other headers with a file: no `nosniff`, and
+no `Content-Security-Policy`.
+
+That is safe as it is in most apps:
+
+* the bucket's address (`my-app.s3.amazonaws.com`, an R2 or CDN host) is
+  another origin than the app's, so a file never runs on the app's;
+* no file is ever stored as HTML, SVG or JavaScript: those are
+  `application/octet-stream`, with a `.bin` key, downloaded.
+
+Add the two headers where the bucket is served from a host of your own
+site (`files.example.com`), or to have them everywhere, in the CDN in
+front of it:
+
+* CloudFront: a response headers policy, with `X-Content-Type-Options:
+  nosniff` (its security headers) and a custom header
+  `Content-Security-Policy: default-src 'none'; sandbox`.
+* Cloudflare (and an R2 bucket's custom domain): a Transform Rule that
+  sets the same two response headers on the files' host.
+
+Files behind a login go through the app instead (`Storehouse.Proxy`,
+below), which sends every header the plug does.
+
 ## Files behind a login
 
 The endpoint plug and a `forward` serve every file to every visitor. When
