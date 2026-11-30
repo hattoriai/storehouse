@@ -1,7 +1,4 @@
 defmodule Storehouse.PreviewTest do
-  # The image a PDF or a video shows in its place, its length, and its
-  # variants, drawn from that image. With Poppler's pdftoppm and FFmpeg,
-  # on files they wrote (LibreOffice's PDF, FFmpeg's videos).
   use ExUnit.Case, async: true
 
   @moduletag :media
@@ -33,7 +30,6 @@ defmodule Storehouse.PreviewTest do
 
     assert key == Storehouse.Variants.preview_key(file.key)
     assert key == "variants/#{file.key}/preview.jpg"
-    # A page, upright, its largest side the default 1600.
     assert height > width and height == 1600 and bytes > 0
     assert jpeg?(key)
     assert Storehouse.preview_url(file, adapter: Memory) == Memory.url(key)
@@ -51,7 +47,6 @@ defmodule Storehouse.PreviewTest do
       assert %{"key" => key, "width" => width, "height" => height} =
                Storehouse.File.analyzed(file, "preview")
 
-      # Never larger than the video.
       assert width <= 320 and height <= 320, name
       assert jpeg?(key)
       assert %{"seconds" => ^seconds} = Storehouse.File.analyzed(file, "duration")

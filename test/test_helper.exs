@@ -84,9 +84,7 @@ if url = System.get_env("DATABASE_URL") do
 
   Ecto.Migrator.up(StorehouseTest.Repo, 2, StorehouseTest.LibraryMigration, log: false)
 
-  # Records with files in their columns. A list of files is an array of
-  # maps on PostgreSQL, as apps made them before 0.5, and a JSON array in
-  # a :map column everywhere else, as the docs say now.
+  # On PostgreSQL, a list of files keeps its pre-0.5 array column.
   defmodule StorehouseTest.RecordsMigration do
     use Ecto.Migration
 

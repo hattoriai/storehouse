@@ -107,8 +107,6 @@ defmodule Storehouse.Analyzer.EditMetadata do
          bytes = File.stat!(to).size,
          meta = %{content_type: file.content_type, bytes: bytes, checksum: checksum},
          {:ok, _url} <- adapter.put(file.key, to, meta) do
-      # Its variants were drawn from the file as it was: they go, to be
-      # drawn again, and the CDN forgets both.
       Storehouse.Variants.delete(file.key, opts)
       Storehouse.Purge.deleted(file.key, opts)
       done = %{"changed" => true, "bytes" => bytes, "checksum" => checksum}

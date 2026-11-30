@@ -101,7 +101,6 @@ defmodule Storehouse.VariantsDeleteTest do
           owner: "accounts/8"
         )
 
-      # What the Worker stored, under the original's prefix.
       kept = Storehouse.Variants.prefix(file.key) <> "w-320.webp"
 
       {:ok, _url} =
