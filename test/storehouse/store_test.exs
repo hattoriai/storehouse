@@ -155,8 +155,9 @@ defmodule Storehouse.StoreTest do
 
       assert {:error, {:http, 404}} = Storehouse.fetch(base <> "/none.png", opts)
 
-      assert Path.wildcard(Path.join(System.tmp_dir!(), "storehouse-*"))
-             |> Enum.filter(&File.regular?/1) == []
+      # No download left behind: fetch/2's own files (other tests' steps may
+      # be drawing theirs meanwhile).
+      assert Path.wildcard(Path.join(System.tmp_dir!(), "storehouse-fetch-*")) == []
     end
 
     test "a large file goes straight into the store, with nothing on the app's disk", %{

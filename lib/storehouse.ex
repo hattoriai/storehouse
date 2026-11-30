@@ -399,6 +399,24 @@ defmodule Storehouse do
   def cache_prefix, do: Application.get_env(:storehouse, :cache_prefix, "cache/")
 
   @doc """
+  The URL of the image a file shows in its place (`Storehouse.Analyzer.Preview`:
+  a PDF's first page, a video's frame), once that step ran; else `nil`.
+  An image is its own: use its URL, or a variant's.
+
+  Takes `:adapter`, the store of the file.
+  """
+  @spec preview_url(Storehouse.File.t(), keyword()) :: String.t() | nil
+  def preview_url(%Storehouse.File{} = file, opts \\ []) do
+    case Storehouse.File.analyzed(file, "preview") do
+      %{"key" => key} when is_binary(key) ->
+        Keyword.get_lazy(opts, :adapter, &adapter/0).url(key)
+
+      _none ->
+        nil
+    end
+  end
+
+  @doc """
   Where Storehouse writes the files it needs on the app's disk for a
   while: a download `fetch/2` cannot stream to the store, a file analyzed
   or rendered (libvips reads files), a copy between stores that cannot

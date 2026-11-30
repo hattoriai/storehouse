@@ -33,6 +33,15 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   too: a tus upload to the local disk no longer waits whole in the
   system's temporary directory.
 
+- Previews: `Storehouse.Analyzer.Preview` makes a PDF's first page and a
+  video's frame (MP4, WebM, QuickTime) a JPEG of at most 1600 pixels a
+  side, with Poppler's `pdftoppm` and FFmpeg, each run for at most a
+  minute. It is kept beside the file's variants
+  (`Storehouse.Variants.preview_key/2`), deleted with the file (with no
+  variants configured too) and forgotten by a CDN with it;
+  `Storehouse.preview_url/2` gives its URL. A PDF's and a video's
+  variants, and `Storehouse.Variants.Plug`'s, are drawn from it.
+- `Storehouse.Analyzer.Duration`: a video's length, with `ffprobe`.
 - `config :storehouse, tmp_dir:`: the directory of the files Storehouse
   writes to the app's disk for a while (an image analyzed or rendered,
   a download with `:analyze`), on a disk of its own for large files

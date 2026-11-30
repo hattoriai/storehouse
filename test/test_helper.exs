@@ -14,6 +14,8 @@ exclude =
     node: !System.find_executable("node"),
     # An encrypted zip opened by 7-Zip, where it is installed.
     sevenzip: !System.find_executable("7z"),
+    # A PDF's and a video's previews, with Poppler and FFmpeg.
+    media: !(System.find_executable("pdftoppm") && System.find_executable("ffmpeg")),
     # A tus client: Python's tuspy, where it is installed.
     tuspy:
       System.cmd(System.get_env("STOREHOUSE_PYTHON", "python3"), ["-c", "import tusclient"],
