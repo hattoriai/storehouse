@@ -7,6 +7,24 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-30
+
+Storehouse requires the Plug and Vix releases that fix their latest
+security and crash bugs, so an app that updates Storehouse gets them too.
+
+### Security
+
+- Storehouse takes plug 1.20.4 or later, for CVE-2026-120287
+  (GHSA-qj4r-jh2r-rw3f): `Plug.Parsers.MULTIPART` did not count empty
+  headers towards its length limit, so a request could exhaust memory.
+  1.20.3 fixed CVE-2026-56814 (files and skipped parts not counted towards
+  that limit) and CVE-2026-56813 (`;` in cookie attributes). Storehouse
+  parses no request bodies itself, but the apps that use it do.
+- With Vix, Storehouse takes 0.43.0 or later. Earlier versions could
+  crash the BEAM on certain SVG input, and `Storehouse.Renderer.Vix` and
+  the placeholders open uploaded files with libvips. The guides' snippets
+  now say `{:vix, "~> 0.43"}`.
+
 ## [0.4.0] - 2026-11-10
 
 ### Added

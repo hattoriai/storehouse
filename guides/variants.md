@@ -55,7 +55,7 @@ configuration:
 
 ```elixir
 # mix.exs
-{:vix, "~> 0.31"}
+{:vix, "~> 0.43"}
 ```
 
 In the endpoint, before the router:

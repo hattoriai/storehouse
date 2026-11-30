@@ -124,7 +124,7 @@ It needs libvips, through Vix:
 
 ```elixir
 # mix.exs
-{:vix, "~> 0.31"}
+{:vix, "~> 0.43"}
 
 Storehouse.store(upload.path, analyze: [Storehouse.Analyzer.Placeholder])
 

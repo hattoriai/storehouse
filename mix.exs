@@ -1,7 +1,7 @@
 defmodule Storehouse.MixProject do
   use Mix.Project
 
-  @version "0.4.0"
+  @version "0.4.1"
   @source_url "https://github.com/hattoriai/storehouse"
 
   def project do
@@ -54,7 +54,9 @@ defmodule Storehouse.MixProject do
       # Storehouse.Live: files of a LiveView upload. Without LiveView, the
       # rest of Storehouse works as it is.
       {:phoenix_live_view, "~> 1.1", optional: true},
-      {:plug, "~> 1.15"},
+      # 1.20.4 and later, for CVE-2026-120287 (GHSA-qj4r-jh2r-rw3f) and the
+      # multipart and cookie CVEs 1.20.3 fixed, in the apps that use Storehouse.
+      {:plug, "~> 1.15 and >= 1.20.4"},
       # HTTP, for S3, fetch/2, purges and warming: Req, on Finch and Mint.
       {:req, "~> 0.5"},
       # Storehouse.Local's signatures (Plug.Crypto.secure_compare/2); 2.2.1
@@ -63,7 +65,9 @@ defmodule Storehouse.MixProject do
       {:telemetry, "~> 1.0"},
       # The placeholders (Storehouse.Analyzer.Placeholder, ThumbHash, BlurHash)
       # and Storehouse.Renderer.Vix: libvips. Optional.
-      {:vix, "~> 0.31", optional: true},
+      # 0.43 and later: earlier versions could crash the BEAM on certain SVG
+      # input, and Storehouse.Renderer.Vix opens uploaded files.
+      {:vix, "~> 0.31 and >= 0.43.0", optional: true},
       # A web server for the tests of fetch/2.
       {:bandit, "~> 1.5", only: :test},
       {:stream_data, "~> 1.1", only: :test}
