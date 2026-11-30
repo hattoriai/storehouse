@@ -69,7 +69,6 @@ defmodule Storehouse.TusClientTest do
              |> Enum.map(&Path.relative_to(&1, dir))
 
     assert File.read!(Path.join(dir, key)) == File.read!(path)
-    # The parts waited under the store's root, and went once it was whole.
     assert File.ls!(Path.join(dir, "@multipart")) == []
   end
 
