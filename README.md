@@ -14,15 +14,47 @@
   </a>
 </p>
 
-**Files for Phoenix: uploads checked by their bytes, stored under safe
-keys, and served safely.**
+**Files for Phoenix, complete: everything an app does with the files
+people give it, in one library, safe by default.**
 
 Photos people upload, a document's attachments, the exports your app
-makes. Storehouse checks each file by its contents, not its name, stores
-it on the local disk or in S3 (or R2, MinIO, Tigris), and serves it so it
-can never run a script on your app's origin.
+makes. Storehouse takes a file in by any route, checks it by its bytes,
+keeps it on the local disk or in S3 (or R2, MinIO, Tigris), makes what
+the app shows of it, serves it safely, and deletes it when nothing uses
+it any more.
 
 > Early release. Before 1.0, a minor version may change the API.
+
+## Why Storehouse
+
+* **One library for the whole life of a file.** Upload, check, store,
+  thumbnails and previews, private links, a CDN in front, exports, and
+  deletion that follows your records. Add it once; the next feature your
+  app needs from its files is usually already there.
+* **Safe without configuration.** Types from the bytes, not the name.
+  Keys an upload cannot choose. Headers that keep a file from running on
+  your origin. Uploads signed with their size and checksum. Zips unpacked
+  only after every entry is checked.
+* **Every way a file comes in.** LiveView, straight to the bucket from
+  any frontend (a JavaScript client on npm), very large files in parts
+  that resume after a reload, tus for Uppy and mobile apps, a URL the app
+  fetches.
+* **It grows with the app.** The local disk in development, S3 in
+  production, several stores and mirrors later, a CDN in front: the same
+  calls. PostgreSQL, MySQL or SQLite.
+
+### When something smaller fits
+
+If a form saves one file to a folder, `Plug.Upload` and `File.cp/2` are
+enough. [Capsule](https://hex.pm/packages/capsule) gives a few building
+blocks to assemble your own way; [Waffle](https://hex.pm/packages/waffle)
+is a simple uploader with versions made at upload;
+[phx_media_library](https://hex.pm/packages/phx_media_library) attaches
+media collections to records, with LiveView components;
+[attached](https://hex.pm/packages/attached) follows Active Storage, with
+a table of files and variants made when asked for. Storehouse is for
+apps that want all of it handled, and handled carefully. The comparison
+below has the details.
 
 ## Install
 
@@ -104,15 +136,25 @@ The [Stores](guides/stores.md) guide sets up S3, development and tests.
 * **Uploads straight to the bucket.** Signed in your app, checked when
   they land. Very large files go in parts and resume after a reload.
   → [Direct uploads](guides/direct_uploads.md)
-* **Files in Ecto records.** A column, no join table. Temporary until
-  the record is saved, deleted once it no longer has them.
+* **Files in Ecto records.** A column, no join table, on PostgreSQL,
+  MySQL or SQLite. Temporary until the record is saved, deleted once it
+  no longer has them (after a transaction commits, too), and the files
+  no record has found by `mix storehouse.orphans`.
   → [Ecto](guides/ecto.md)
+* **The same file once.** Found by its checksum before it is uploaded,
+  or as it lands. → [Stores](guides/stores.md#the-same-file-again)
 * **Private files.** Signed URLs that expire, or files streamed through
   your app after it checks the person. → [Private files](guides/private_files.md)
 * **Variants, placeholders and previews.** Thumbnails and `srcset` sizes
   with libvips or imgproxy, a tiny preview while a photo loads, and a
   PDF's first page or a video's frame, with its length.
   → [Variants](guides/variants.md), [After the upload](guides/analysis.md)
+* **A photo's metadata.** Its Exif read (camera, lens, exposure), and
+  where it was taken removed, without re-encoding it.
+  → [After the upload](guides/analysis.md)
+* **Archives.** A zip of thousands of stored files made as a stream,
+  split, encrypted, with a link that expires; and a zip someone uploads,
+  unpacked safely. → [Stores](guides/stores.md#archives-a-zip-of-files)
 * **Any frontend.** JSON endpoints and a JavaScript client for React,
   Vue or a native app (on npm as
   [`@hattoriai/storehouse`](https://www.npmjs.com/package/@hattoriai/storehouse)),
@@ -176,6 +218,7 @@ capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 ## Roadmap
 
 * Audio: its types checked by their bytes, and its length.
+* An AVIF's and a HEIC's Exif, read as a JPEG's is.
 * Azure and native Google Cloud Storage. Google Cloud Storage works
   through its S3 API today.
 
