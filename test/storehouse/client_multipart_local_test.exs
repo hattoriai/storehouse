@@ -1,7 +1,4 @@
 defmodule Storehouse.ClientMultipartLocalTest do
-  # The JavaScript client, run by Node, sending a large file in parts
-  # through the app's Storehouse.Plug.Multipart to the local disk, through
-  # Storehouse.Local.Plug, as a browser would.
   use ExUnit.Case, async: false
 
   @moduletag :node
@@ -43,7 +40,6 @@ defmodule Storehouse.ClientMultipartLocalTest do
     assert file["bytes"] == 12 * 1_048_576
     assert file["content_type"] == "application/zip"
 
-    # The node script's bytes: a ZIP's first four, then i rem 251 at i.
     n = 12 * 1_048_576
     cycle = :binary.copy(:binary.list_to_bin(Enum.to_list(0..250)), div(n, 251) + 1)
     expected = <<0x50, 0x4B, 0x03, 0x04>> <> binary_part(cycle, 4, n - 4)

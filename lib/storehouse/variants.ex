@@ -233,15 +233,11 @@ defmodule Storehouse.Variants do
   def preview_key(key, opts \\ []), do: prefix(key, opts) <> "preview.jpg"
 
   @doc false
-  # Whether a file of this type has variants: an image, from itself; a PDF
-  # or a video, from its preview.
   def drawable?("image/" <> _), do: true
   def drawable?("application/pdf"), do: true
   def drawable?("video/" <> _), do: true
   def drawable?(_type), do: false
 
-  # The image a variant (at `key`) is drawn from: the original, or the
-  # preview beside the variant, under the original's variants' prefix.
   defp source_key(%Storehouse.File{content_type: "image/" <> _, key: original}, _key),
     do: original
 
@@ -315,10 +311,8 @@ defmodule Storehouse.Variants do
 
   @doc false
   # Deletes the variants under `key` or a prefix, when variants are stored
-  # and the store lists files: an original deleted takes them with it, and
-  # its preview. A variant has none. With no variants stored, a PDF's or a
-  # video's preview is still deleted, by its key: one request, not a
-  # listing.
+  # and the store lists files. With none stored, a preview is still deleted
+  # by its key: one request, not a listing.
   def delete(key, opts) do
     adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
     config = config(opts)
@@ -329,7 +323,6 @@ defmodule Storehouse.Variants do
         :ok
 
       stored(config) and Storehouse.supports?(adapter, :list, 1) ->
-        # Their URLs are purged with their original's (Storehouse.Purge).
         under(config.prefix, key)
         |> Storehouse.delete_prefix(adapter: adapter, purge: false)
         |> deleted(key)
@@ -342,7 +335,6 @@ defmodule Storehouse.Variants do
     end
   end
 
-  # A key of a file that has a preview (a PDF, a video), by its extension.
   defp previewed?(key) do
     case Storehouse.Check.content_type(Path.extname(key)) do
       "image/" <> _ -> false

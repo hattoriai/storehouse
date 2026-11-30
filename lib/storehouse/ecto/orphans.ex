@@ -8,11 +8,11 @@ if Code.ensure_loaded?(Ecto.Query) do
 
         sources = [{MyApp.User, :avatar}, {MyApp.User, :photos}, MyApp.Photo]
 
-        # What would go: a stream of %{key:, bytes:, modified_at:}
         Storehouse.Ecto.Orphans.find(MyApp.Repo, sources) |> Enum.to_list()
+        #=> [%{key: "…", bytes: 48_211, modified_at: ~U[2026-10-02 09:12:00Z]}]
 
-        # They go: {:ok, %{files: 12, bytes: 3_400_211}}
         Storehouse.Ecto.Orphans.delete(MyApp.Repo, sources)
+        #=> {:ok, %{files: 12, bytes: 3_400_211}}
 
     `mix storehouse.orphans` does the same from the command line.
 
@@ -110,7 +110,6 @@ if Code.ensure_loaded?(Ecto.Query) do
     defp old?(%{modified_at: %DateTime{} = at}, cutoff), do: DateTime.compare(at, cutoff) == :lt
     defp old?(_file, _cutoff), do: false
 
-    # Every key the sources have.
     defp used(repo, sources, opts) do
       batch = Keyword.get(opts, :batch_size, 1000)
 
@@ -141,8 +140,6 @@ if Code.ensure_loaded?(Ecto.Query) do
       |> Stream.map(fn {_id, key} -> key end)
     end
 
-    # The rows `{primary key, value}` a batch at a time, in the order of
-    # their primary key.
     defp pages(query, repo, primary, batch) do
       nil
       |> Stream.unfold(fn last ->

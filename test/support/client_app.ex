@@ -26,7 +26,6 @@ defmodule StorehouseTest.ClientApp do
     init_opts: [owner: "accounts/42", adapter: Storehouse.S3, part_bytes: 5_242_880]
   )
 
-  # The same, to the local disk, through the local store's plug.
   forward("/files/multipart-local",
     to: Storehouse.Plug.Multipart,
     init_opts: [owner: "accounts/42", adapter: Storehouse.Local, part_bytes: 5_242_880]

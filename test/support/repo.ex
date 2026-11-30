@@ -1,6 +1,5 @@
 if Code.ensure_loaded?(Ecto.Adapters.SQL) do
-  # StorehouseTest.Repo itself is defined by test_helper.exs, on the
-  # database DATABASE_URL names: PostgreSQL, MySQL or SQLite.
+  # test_helper.exs defines StorehouseTest.Repo on DATABASE_URL's database.
   defmodule StorehouseTest.DB do
     @moduledoc "The database of Storehouse.Ecto's tests, from DATABASE_URL."
 
@@ -24,7 +23,6 @@ if Code.ensure_loaded?(Ecto.Adapters.SQL) do
     @doc "The test repo's adapter."
     def adapter, do: repo().__adapter__()
 
-    # Defined by test_helper.exs, after this module compiles.
     defp repo, do: Module.concat(StorehouseTest, Repo)
 
     @doc "Oban's options on the test database: its engine for MySQL and SQLite."

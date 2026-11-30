@@ -75,8 +75,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
       create(index(blobs, [:owner], prefix: prefix))
 
       if Keyword.get(opts, :unique_checksum, true) do
-        # MySQL has no partial index, and its unique index lets any number
-        # of rows have a NULL checksum anyway.
+        # MySQL has no partial index; its unique index allows many NULLs.
         where = if adapter != Ecto.Adapters.MyXQL, do: "checksum IS NOT NULL"
 
         create(
@@ -104,15 +103,14 @@ if Code.ensure_loaded?(Ecto.Migration) do
       :ok
     end
 
-    # A column in an index: TEXT, but on MySQL, which indexes no TEXT, a
-    # VARCHAR of `size` characters: its type, and its options.
+    # MySQL cannot index TEXT.
     defp indexed(Ecto.Adapters.MyXQL), do: :string
     defp indexed(_adapter), do: :text
 
     defp indexed(Ecto.Adapters.MyXQL, size, opts), do: [size: size] ++ opts
     defp indexed(_adapter, _size, opts), do: opts
 
-    # An empty JSON object: MySQL takes it as an expression only.
+    # MySQL takes a JSON default only as an expression.
     defp empty_map(Ecto.Adapters.MyXQL), do: fragment("(JSON_OBJECT())")
     defp empty_map(_adapter), do: %{}
 
