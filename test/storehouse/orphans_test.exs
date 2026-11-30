@@ -1,6 +1,4 @@
 defmodule Storehouse.OrphansTest do
-  # The stored files no record has: found, and deleted. On the database of
-  # DATABASE_URL.
   use ExUnit.Case, async: false
 
   @moduletag :ecto
@@ -12,7 +10,6 @@ defmodule Storehouse.OrphansTest do
 
   @fixtures Path.expand("../fixtures", __DIR__)
   @sources [{User, :avatar}, {User, :photos}, Blob]
-  # Every file is old enough: none is newer than a minute from now.
   @old [older_than: -60]
 
   setup do
@@ -33,8 +30,6 @@ defmodule Storehouse.OrphansTest do
   defp stored(name, opts \\ []),
     do: elem(Storehouse.store(Path.join(@fixtures, name), opts), 1)
 
-  # A user with an avatar and photos, a file of the library, and the files
-  # no one has: one left by an update in SQL, one stored and never saved.
   defp files do
     {:ok, user} =
       %User{}
@@ -45,7 +40,6 @@ defmodule Storehouse.OrphansTest do
 
     {:ok, blob} = Blob.insert(Repo, stored("harbour.jpg"))
 
-    # An avatar replaced without Storehouse.Ecto: the old one stays.
     replaced = user.avatar
     newer = stored("small.webp")
     Repo.update!(Ecto.Changeset.change(user, avatar: newer))
@@ -55,19 +49,15 @@ defmodule Storehouse.OrphansTest do
 
   test "the files no record has, and only those", %{root: root} do
     %{replaced: replaced, never_saved: never_saved} = files()
-    # A temporary file, a form's never saved: the sweeper's, not an orphan.
     _cached = stored("small.gif", cache: true)
 
     found = Orphans.find(Repo, @sources, @old) |> Enum.map(& &1.key) |> Enum.sort()
     assert found == Enum.sort([replaced.key, never_saved.key])
 
-    # A source left out: its files are orphans too. A library's rows count.
     assert length(Enum.to_list(Orphans.find(Repo, [{User, :avatar}, {User, :photos}], @old))) == 3
 
-    # Newer than a day (the default): an upload whose record is not saved yet.
     assert Enum.to_list(Orphans.find(Repo, @sources)) == []
 
-    # Kept by the app's own function.
     keep = &(&1 == never_saved.key)
     assert [%{key: key}] = Enum.to_list(Orphans.find(Repo, @sources, @old ++ [keep: keep]))
     assert key == replaced.key

@@ -48,7 +48,6 @@ defmodule Storehouse.MixProject do
       {:oban, "~> 2.19", optional: true},
       {:ecto_sql, "~> 3.12", optional: true},
       {:postgrex, "~> 0.19", only: :test},
-      # Storehouse.Ecto on MySQL and SQLite too: DATABASE_URL picks the database.
       {:myxql, "~> 0.9", only: :test},
       {:ecto_sqlite3, "~> 0.26", only: :test},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
