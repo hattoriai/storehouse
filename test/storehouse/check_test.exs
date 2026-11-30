@@ -142,16 +142,55 @@ defmodule Storehouse.CheckTest do
     assert %{content_type: "text/plain"} = describe_bytes(dir, text, "text/plain")
   end
 
-  test "ZIP and Office files by their signatures", %{dir: dir} do
-    docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    zip = <<"PK", 3, 4, "rest">>
-    ole = <<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, "rest">>
+  @docx "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-    assert %{content_type: ^docx} = describe_bytes(dir, zip, docx)
-    assert %{content_type: "application/zip"} = describe_bytes(dir, zip, "text/html")
-    assert %{content_type: "application/msword"} = describe_bytes(dir, ole, "application/msword")
-    assert %{content_type: "application/octet-stream"} = describe_bytes(dir, ole, "text/html")
-    assert %{content_type: "application/octet-stream"} = describe_bytes(dir, "no", docx)
+  test "a ZIP is an Office document by its parts, never by the claim", %{dir: dir} do
+    zip = <<"PK", 3, 4, "rest">>
+
+    for claim <- [@docx, "text/html", nil],
+        do: assert(%{content_type: "application/zip"} = describe_bytes(dir, zip, claim))
+
+    assert %{content_type: "application/octet-stream"} = describe_bytes(dir, "no", @docx)
+  end
+
+  test "Office documents by their contents, whatever the browser claims" do
+    office = Path.expand("../fixtures/office", __DIR__)
+
+    for {file, type} <- [
+          {"libreoffice.docx", @docx},
+          {"word.docx", @docx},
+          {"streamed.docx", @docx},
+          {"sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+          {"deck.pptx",
+           "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+          {"doc.odt", "application/vnd.oasis.opendocument.text"},
+          {"sheet.ods", "application/vnd.oasis.opendocument.spreadsheet"},
+          {"deck.odp", "application/vnd.oasis.opendocument.presentation"},
+          {"doc.doc", "application/msword"},
+          {"sheet.xls", "application/vnd.ms-excel"},
+          {"plain.zip", "application/zip"},
+          {"macro.docx", "application/zip"}
+        ],
+        claim <- [nil, @docx, "application/octet-stream"] do
+      assert {:ok, %{content_type: ^type}} = Check.describe(Path.join(office, file), claim),
+             "#{file}, claimed #{inspect(claim)}"
+    end
+  end
+
+  test "an older Office file whose directory is past the head: the claim stands", %{dir: dir} do
+    header = fn first_directory_sector ->
+      <<0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0::size(22)-unit(8), 9::little-16,
+        0::size(16)-unit(8), first_directory_sector::little-32, 0::size(1024)-unit(8)>>
+    end
+
+    far = header.(100_000)
+    assert %{content_type: "application/msword"} = describe_bytes(dir, far, "application/msword")
+    assert %{content_type: "application/octet-stream"} = describe_bytes(dir, far, "text/html")
+
+    near = header.(0)
+
+    assert %{content_type: "application/octet-stream"} =
+             describe_bytes(dir, near, "application/msword")
   end
 
   test "every checked type has an extension, and content_type/1 reverses it" do
