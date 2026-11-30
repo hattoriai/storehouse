@@ -152,8 +152,6 @@ defmodule Storehouse.Batch do
     end
   end
 
-  # The store's answers about the batch's files whose tokens are good,
-  # asked at once: their heads and checksums, by key.
   defp inspected(items, opts) do
     items
     |> Enum.flat_map(fn item ->
@@ -173,8 +171,6 @@ defmodule Storehouse.Batch do
     |> Map.new()
   end
 
-  # `:existing_many` asked once for the batch's checksums, given on as an
-  # `:existing` that looks in what it found.
   defp existing_once(opts, checksums) do
     case Keyword.pop(opts, :existing_many) do
       {nil, opts} ->

@@ -31,7 +31,6 @@ defmodule Storehouse.BatchTest do
     end
   end
 
-  # The memory store, slow to read a file's head: as a bucket is, far away.
   defmodule Slow do
     @moduledoc false
     alias Storehouse.Memory
@@ -64,7 +63,6 @@ defmodule Storehouse.BatchTest do
       {micros, {:ok, registered}} = :timer.tc(fn -> register(sent, adapter: Slow) end)
 
       assert length(registered) == 8 and Enum.all?(registered, &match?({:ok, _}, &1))
-      # Eight reads of 300 ms each, at once: not 2.4 seconds one after the other.
       assert micros < 1_500_000
     end
 

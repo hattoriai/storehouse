@@ -1016,8 +1016,6 @@ defmodule Storehouse do
   defp discarded(:ok, _adapter, _key), do: :ok
   defp discarded(error, adapter, key), do: discard(adapter, key, error)
 
-  # The file's first bytes and its size, read once: read before, for a
-  # batch whose files are read at once (`Storehouse.Batch`), or now.
   defp read_head(adapter, key, opts) do
     case opts[:inspected] do
       %{^key => %{head: head}} -> head
@@ -1026,8 +1024,6 @@ defmodule Storehouse do
   end
 
   @doc false
-  # What verify_upload/2 reads of the file at `key` from the store, read
-  # ahead: its head and its checksum.
   def inspect_upload(key, opts) do
     adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
 
