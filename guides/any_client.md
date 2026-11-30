@@ -246,11 +246,10 @@ new Uppy().use(Tus, {endpoint: "/files/tus", headers: {"x-csrf-token": csrfToken
 ```
 
 The bytes go through the app, unlike the routes above, so tus suits
-clients that speak it already, and stores the browser cannot send to
-straight (the local disk). A connection lost halfway carries on from the
-last byte the app has. On S3, they go into the bucket's multipart upload
-a part at a time as they come, with nothing on the app's disk; on the
-local disk, into a file stored when it is whole. Either way the file is
+clients that speak it already. A connection lost halfway carries on from
+the last byte the app has. They go into the store's upload in parts
+(S3's multipart upload, or the local store's, under its root) a part at
+a time as they come, with nothing in the system's temporary directory. Either way the file is
 checked as every upload is, its claimed type and size when it is
 created, its type by its first bytes when it is whole. `:then` is given
 the stored file, to save it in a record.

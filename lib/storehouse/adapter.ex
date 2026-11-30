@@ -226,7 +226,8 @@ defmodule Storehouse.Adapter do
   Starts a multipart upload of a file under `key`, of `meta`'s type, that
   the browser sends in parts straight to the store
   (`Storehouse.presign_multipart/4`): `{:ok, upload_id}`. Optional, with
-  the other `multipart_` callbacks: `Storehouse.S3` has them.
+  the other `multipart_` callbacks: `Storehouse.S3` and `Storehouse.Local`
+  have them.
   """
   @callback multipart_start(key(), meta()) :: {:ok, String.t()} | {:error, term()}
 

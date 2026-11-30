@@ -155,6 +155,36 @@ defmodule Storehouse.Local.Plug do
     end
   end
 
+  # A part of an upload in parts (`Storehouse.presign_multipart/4`): signed
+  # for its upload, its number, and its size and checksum when they were
+  # given, as S3 signs one.
+  @max_part 5 * 1024 * 1024 * 1024
+
+  defp upload(%{query_params: %{"upload_id" => upload_id}} = conn, segments, opts) do
+    key = Enum.join(segments, "/")
+    params = conn.query_params
+    {bytes, checksum} = {params["bytes"], params["checksum"]}
+
+    with true <- Enum.all?(segments, &Storehouse.valid_segment?/1) || 400,
+         {number, ""} when number in 1..10_000 <- Integer.parse(params["part"] || ""),
+         true <-
+           Local.signed?(
+             opts[:config],
+             Local.part_signed(key, upload_id, number, params["expires"], bytes, checksum),
+             params["expires"],
+             params["signature"]
+           ) || 403,
+         {:ok, dir, _upload} <- Local.upload(opts[:config], key, upload_id),
+         {:ok, conn} <- receive_part(conn, dir, number, part_size(bytes), checksum) do
+      conn |> send_resp(200, "") |> halt()
+    else
+      status when is_integer(status) -> halt_with(conn, status)
+      {:error, :enoent} -> halt_with(conn, 404)
+      {:error, conn, status} -> halt_with(conn, status)
+      _other -> halt_with(conn, 400)
+    end
+  end
+
   defp upload(conn, segments, opts) do
     key = Enum.join(segments, "/")
     params = conn.query_params
@@ -217,6 +247,40 @@ defmodule Storehouse.Local.Plug do
 
       {:ok, {:error, conn}} ->
         discard(part, conn, 400)
+
+      {:error, _reason} ->
+        {:error, conn, 500}
+    end
+  end
+
+  # A part's size: the one signed, exactly, or any up to S3's largest.
+  defp part_size(nil), do: {:at_most, @max_part}
+
+  defp part_size(bytes) do
+    case Integer.parse(bytes) do
+      {bytes, ""} when bytes in 0..@max_part -> {:exactly, bytes}
+      _other -> {:exactly, -1}
+    end
+  end
+
+  defp receive_part(conn, dir, number, {mode, limit}, checksum) do
+    received = Local.part_receiving(dir, number)
+
+    case File.open(received, [:write, :binary], &read_into(conn, &1, limit, 0)) do
+      {:ok, {:ok, conn, size}} when mode == :at_most or size == limit ->
+        with true <- is_nil(checksum) or Storehouse.checksum(received) == checksum,
+             {:ok, _part} <- Local.part_received(dir, number, received) do
+          {:ok, conn}
+        else
+          false -> discard(received, conn, 400)
+          {:error, _reason} -> discard(received, conn, 500)
+        end
+
+      {:ok, {:ok, conn, _other}} ->
+        discard(received, conn, 400)
+
+      {:ok, {:error, conn}} ->
+        discard(received, conn, 400)
 
       {:error, _reason} ->
         {:error, conn, 500}

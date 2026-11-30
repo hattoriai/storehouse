@@ -56,6 +56,23 @@ defmodule Storehouse.TusClientTest do
     assert File.read!(Path.join(dir, key)) == File.read!(path)
   end
 
+  test "to the local disk in parts: none of it in the system's temporary directory", %{
+    tmp_dir: dir
+  } do
+    path = zip(dir, 12 * 1_048_576)
+    upload(serve(Storehouse.Local), path, 3 * 1_048_576)
+
+    assert [key] =
+             dir
+             |> Path.join("accounts/42/**/*.zip")
+             |> Path.wildcard()
+             |> Enum.map(&Path.relative_to(&1, dir))
+
+    assert File.read!(Path.join(dir, key)) == File.read!(path)
+    # The parts waited under the store's root, and went once it was whole.
+    assert File.ls!(Path.join(dir, "@multipart")) == []
+  end
+
   @tag :s3
   test "to a bucket, in parts, resumed from the server's offset", %{tmp_dir: dir} do
     endpoint = System.fetch_env!("S3_ENDPOINT")

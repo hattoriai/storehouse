@@ -3,7 +3,8 @@
 // checked, and what came of it printed as JSON.
 import { createUploadQueue } from "../../priv/static/storehouse-client.mjs";
 
-const [base] = process.argv.slice(2);
+// The app's address, and its multipart endpoint: the bucket's by default.
+const [base, multipartUrl = "/files/multipart"] = process.argv.slice(2);
 const absolute = (url) => new URL(url, base).toString();
 
 const put = async (signed, file, onProgress) => {
@@ -27,7 +28,7 @@ for (let i = 4; i < bytes.length; i++) bytes[i] = i % 251;
 const queue = createUploadQueue({
   presignUrl: "/files/presign",
   registerUrl: "/files/register",
-  multipartUrl: "/files/multipart",
+  multipartUrl,
   multipartThreshold: 1024 * 1024,
   storage: null,
   fetch: fetchJson,

@@ -23,6 +23,16 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   than a day, temporary, expiring and variants are never orphans; the
   records are read again before anything is deleted.
 
+- `Storehouse.Local` takes uploads in parts, as `Storehouse.S3` does:
+  `Storehouse.presign_multipart/4`, `Storehouse.Plug.Multipart` and the
+  JavaScript client send a large file to the local disk a part at a time,
+  each signed with its size and checksum, through `Storehouse.Local.Plug`,
+  and resumed after a reload. The parts wait under the root, in
+  `@multipart/`, which no key names; `Storehouse.Sweeper` gives up the
+  uploads never completed. `Storehouse.Tus.Plug` sends its parts there
+  too: a tus upload to the local disk no longer waits whole in the
+  system's temporary directory.
+
 ### Changed
 
 - Office documents are checked by their contents, not by the browser's
