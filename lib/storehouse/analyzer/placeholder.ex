@@ -12,7 +12,7 @@ if Code.ensure_loaded?(Vix.Vips.Operation) do
 
     ```elixir
     # mix.exs: libvips, through Vix.
-    {:vix, "~> 0.31"}
+    {:vix, "~> 0.43"}
 
     Storehouse.store(upload.path, analyze: [Storehouse.Analyzer.Placeholder])
     ```
