@@ -176,7 +176,6 @@ capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 
 * A PDF's first page and a video's poster as previews; video and audio
   length.
-* Finding files no record uses any more.
 * Azure and native Google Cloud Storage. Google Cloud Storage works
   through its S3 API today.
 

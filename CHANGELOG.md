@@ -17,6 +17,21 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   on MySQL, the indexed columns are `VARCHAR`s (a key of up to 512
   characters). On PostgreSQL the tables are as before.
 
+- `Storehouse.Ecto.Orphans` and `mix storehouse.orphans`: the files of a
+  store that no record has (left by a `Repo.update/2`, a `DELETE` in SQL,
+  or a job given up), listed, and deleted with `--delete`. Files newer
+  than a day, temporary, expiring and variants are never orphans; the
+  records are read again before anything is deleted.
+
+### Changed
+
+- `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
+  the files the record let go of once it has committed. Before, they
+  deleted none, and the app had to after the commit. A job reads the
+  record again and deletes only what it no longer has: after a rollback,
+  nothing. With `Storehouse.Runner.Oban` on the same repo, the job is in
+  the transaction itself.
+
 ### Fixed
 
 - `Storehouse.Ecto.Usage.record/4` counts the usages it adds itself:

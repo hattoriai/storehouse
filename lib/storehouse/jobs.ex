@@ -135,3 +135,50 @@ defmodule Storehouse.Jobs.Warm do
     with {:ok, _count} <- Storehouse.Responsive.warm(file, presets, opts), do: :ok
   end
 end
+
+# Storehouse.Ecto's: there when the app has Ecto.
+if Code.ensure_loaded?(Ecto) do
+  defmodule Storehouse.Jobs.Release do
+    @moduledoc false
+    # Deletes the files a record let go of in a transaction once it has
+    # committed. A file the record still has means not committed yet: the
+    # job fails and is retried. After a rollback it keeps failing, and the
+    # file stays. Its arguments are an Erlang term only the app writes.
+    @behaviour Storehouse.Job
+
+    @doc false
+    def job(repo, %schema{} = record, field, keys, store) do
+      primary = Ecto.primary_key(record)
+      term = Base.encode64(:erlang.term_to_binary({repo, schema, primary, field, keys, store}))
+      Storehouse.Job.new(__MODULE__, %{"term" => term}, max_attempts: 8)
+    end
+
+    @impl Storehouse.Job
+    def perform(%{"term" => term}) do
+      {repo, schema, primary, field, keys, store} =
+        term |> Base.decode64!() |> :erlang.binary_to_term([:safe])
+
+      kept =
+        case repo.get_by(schema, primary) do
+          nil -> MapSet.new()
+          record -> MapSet.new(List.wrap(Map.get(record, field)), & &1.key)
+        end
+
+      {held, gone} = Enum.split_with(keys, &MapSet.member?(kept, &1))
+      opts = if store, do: [adapter: store], else: []
+
+      with :ok <- delete_all(gone, opts) do
+        if held == [], do: :ok, else: {:error, {:still_in_record, held}}
+      end
+    end
+
+    defp delete_all(keys, opts) do
+      Enum.reduce_while(keys, :ok, fn key, :ok ->
+        case Storehouse.delete(key, opts) do
+          :ok -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      end)
+    end
+  end
+end

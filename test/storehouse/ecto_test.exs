@@ -119,17 +119,80 @@ defmodule Storehouse.EctoTest do
     refute there?(root, second)
   end
 
-  test "inside a transaction, the replaced file stays until the app deletes it", %{root: root} do
+  defp eventually(fun, tries \\ 100) do
+    cond do
+      fun.() -> true
+      tries == 0 -> false
+      true -> Process.sleep(50) && eventually(fun, tries - 1)
+    end
+  end
+
+  test "inside a transaction, the replaced file is deleted once it commits", %{root: root} do
     {:ok, user} = Storehouse.Ecto.insert(Repo, changeset(%User{}, %{}, upload("small.png")))
     first = user.avatar
     changeset = changeset(user, %{}, upload("small.gif"))
 
-    {:ok, saved} = Repo.transaction(fn -> elem(Storehouse.Ecto.update(Repo, changeset), 1) end)
-    assert there?(root, first)
+    {:ok, saved} =
+      Repo.transaction(fn ->
+        {:ok, saved} = Storehouse.Ecto.update(Repo, changeset)
+        Process.sleep(300)
+        assert there?(root, first)
+        saved
+      end)
 
+    assert eventually(fn -> not there?(root, first) end)
+    assert there?(root, saved.avatar)
     assert [^first] = Storehouse.Ecto.replaced(changeset, saved)
-    :ok = Storehouse.Ecto.delete_files(Storehouse.Ecto.replaced(changeset, saved))
-    refute there?(root, first)
+  end
+
+  test "inside a transaction rolled back, the record keeps its file", %{root: root} do
+    {:ok, user} = Storehouse.Ecto.insert(Repo, changeset(%User{}, %{}, upload("small.png")))
+    first = user.avatar
+
+    {:error, :changed_my_mind} =
+      Repo.transaction(fn ->
+        {:ok, _saved} = Storehouse.Ecto.update(Repo, changeset(user, %{}, upload("small.gif")))
+        Repo.rollback(:changed_my_mind)
+      end)
+
+    Process.sleep(1_000)
+    assert there?(root, first)
+    assert Repo.get!(User, user.id).avatar.key == first.key
+  end
+
+  test "a record deleted inside a transaction: its files once it commits", %{root: root} do
+    {:ok, user} = Storehouse.Ecto.insert(Repo, changeset(%User{}, %{}, upload("small.png")))
+
+    {:ok, _deleted} = Repo.transaction(fn -> elem(Storehouse.Ecto.delete(Repo, user), 1) end)
+    assert eventually(fn -> not there?(root, user.avatar) end)
+  end
+
+  test "with Oban, the job is kept in the transaction: none after a rollback" do
+    start_supervised!(
+      {Oban, StorehouseTest.DB.oban(name: StorehouseTest.Oban, repo: Repo, testing: :manual)}
+    )
+
+    StorehouseTest.DB.clear!(["oban_jobs"])
+    runner = {Storehouse.Runner.Oban, name: StorehouseTest.Oban}
+    {:ok, user} = Storehouse.Ecto.insert(Repo, changeset(%User{}, %{}, upload("small.png")))
+    jobs = fn -> Repo.aggregate("oban_jobs", :count) end
+
+    {:error, :no} =
+      Repo.transaction(fn ->
+        changeset = changeset(user, %{}, upload("small.gif"))
+        {:ok, _saved} = Storehouse.Ecto.update(Repo, changeset, runner: runner)
+        assert jobs.() == 1
+        Repo.rollback(:no)
+      end)
+
+    assert jobs.() == 0
+
+    {:ok, _saved} =
+      Repo.transaction(fn ->
+        Storehouse.Ecto.update(Repo, changeset(user, %{}, upload("small.gif")), runner: runner)
+      end)
+
+    assert jobs.() == 1
   end
 
   test "a list of files, and a record deleted with its files", %{root: root} do
