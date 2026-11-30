@@ -79,7 +79,7 @@ defmodule Storehouse.Variants.Plug do
          false <- String.starts_with?(key, config.prefix),
          true <- only?(key, Keyword.get(opts, :only)),
          {:ok, preset, width} <- Variants.preset_for(config, name, width),
-         "image/" <> _ <- Variants.file(key).content_type,
+         true <- Variants.drawable?(Variants.file(key).content_type),
          conn = fetch_query_params(conn),
          {:ok, crop} <- Variants.crop_for(config, key, name, conn.query_params) do
       variant(conn, key, preset, width, fingerprint, crop, config, opts)

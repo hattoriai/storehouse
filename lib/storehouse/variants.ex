@@ -216,6 +216,26 @@ defmodule Storehouse.Variants do
   @spec prefix(String.t(), keyword()) :: String.t()
   def prefix(key, opts \\ []), do: under(config(opts).prefix, key)
 
+  @doc """
+  The key of the image a file that is not one shows in its place (a PDF's
+  first page, a video's frame: `Storehouse.Analyzer.Preview`), under its
+  variants' prefix: deleted with it. A PDF's or a video's variants are
+  drawn from it.
+  """
+  @spec preview_key(String.t(), keyword()) :: String.t()
+  def preview_key(key, opts \\ []), do: prefix(key, opts) <> "preview.jpg"
+
+  @doc false
+  def drawable?("image/" <> _), do: true
+  def drawable?("application/pdf"), do: true
+  def drawable?("video/" <> _), do: true
+  def drawable?(_type), do: false
+
+  defp source_key(%Storehouse.File{content_type: "image/" <> _, key: original}, _key),
+    do: original
+
+  defp source_key(_file, key), do: Path.join(Path.dirname(key), "preview.jpg")
+
   defp under(prefix, key), do: prefix <> key <> if(String.ends_with?(key, "/"), do: "", else: "/")
 
   @doc """
@@ -282,28 +302,43 @@ defmodule Storehouse.Variants do
 
   @doc false
   # Deletes the variants under `key` or a prefix, when variants are stored
-  # and the store lists files: an original deleted takes them with it. A
-  # variant has none.
+  # and the store lists files. With none stored, a preview is still deleted
+  # by its key: one request, not a listing.
   def delete(key, opts) do
     adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
     config = config(opts)
     variant? = String.starts_with?(key, config.prefix)
 
-    if not variant? and stored(config) and Storehouse.supports?(adapter, :list, 1) do
-      # Their URLs are purged with their original's (Storehouse.Purge).
-      case Storehouse.delete_prefix(under(config.prefix, key), adapter: adapter, purge: false) do
-        {:ok, _count} ->
-          :ok
+    cond do
+      variant? ->
+        :ok
 
-        {:error, reason} ->
-          Logger.warning(
-            "Storehouse: the variants of #{key} were not deleted: #{inspect(reason)}"
-          )
-      end
+      stored(config) and Storehouse.supports?(adapter, :list, 1) ->
+        under(config.prefix, key)
+        |> Storehouse.delete_prefix(adapter: adapter, purge: false)
+        |> deleted(key)
+
+      previewed?(key) ->
+        key |> preview_key(prefix: config.prefix) |> adapter.delete() |> deleted(key)
+
+      true ->
+        :ok
     end
+  end
 
+  defp previewed?(key) do
+    case Storehouse.Check.content_type(Path.extname(key)) do
+      "image/" <> _ -> false
+      type -> drawable?(type)
+    end
+  end
+
+  defp deleted({:error, reason}, key) do
+    Logger.warning("Storehouse: the variants of #{key} were not deleted: #{inspect(reason)}")
     :ok
   end
+
+  defp deleted(_done, _key), do: :ok
 
   @doc false
   # The configuration, with the call's: presets by name, normalized.
@@ -744,11 +779,12 @@ defmodule Storehouse.Variants do
     base =
       Storehouse.tmp_path("variant")
 
-    source = base <> "-original" <> Path.extname(file.key)
+    from = source_key(file, key)
+    source = base <> "-original" <> Path.extname(from)
     destination = base <> "." <> Variant.extension(variant.format)
 
     try do
-      with :ok <- Storehouse.download(file.key, source, adapter: adapter),
+      with :ok <- Storehouse.download(from, source, adapter: adapter),
            :ok <- renderer.render(source, destination, variant, renderer_opts),
            {:ok, description} <-
              Storehouse.Check.describe(destination, Variant.content_type(variant.format), []),

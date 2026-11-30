@@ -188,6 +188,19 @@ know. Their encoders, `Storehouse.Image.ThumbHash` and `Storehouse.Image.BlurHas
 give the same bytes as the reference implementations from any pixels.
 They are plain Elixir, for an app that has its pixels from elsewhere.
 
+## A preview, and a video's length
+
+`Storehouse.Analyzer.Preview` makes the image a PDF or a video shows in
+its place (its first page, a frame), and `Storehouse.Analyzer.Duration`
+reads a video's length, with Poppler and FFmpeg: see "Previews" in the
+[Stores](stores.md) guide.
+
+```elixir
+Storehouse.Ecto.insert(Repo, changeset,
+  analyze: [attachment: [Storehouse.Analyzer.Preview, Storehouse.Analyzer.Duration]]
+)
+```
+
 ## A step that changes the file
 
 Analysis reads a file and leaves it as it is, with one exception you add

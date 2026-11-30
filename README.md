@@ -109,8 +109,9 @@ The [Stores](guides/stores.md) guide sets up S3, development and tests.
   → [Ecto](guides/ecto.md)
 * **Private files.** Signed URLs that expire, or files streamed through
   your app after it checks the person. → [Private files](guides/private_files.md)
-* **Variants and placeholders.** Thumbnails and `srcset` sizes with
-  libvips or imgproxy, and a tiny preview while a photo loads.
+* **Variants, placeholders and previews.** Thumbnails and `srcset` sizes
+  with libvips or imgproxy, a tiny preview while a photo loads, and a
+  PDF's first page or a video's frame, with its length.
   → [Variants](guides/variants.md), [After the upload](guides/analysis.md)
 * **Any frontend.** JSON endpoints and a JavaScript client for React,
   Vue or a native app (on npm as
@@ -164,7 +165,7 @@ capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 | Background processing | Yes | No | No | Yes | Yes |
 | Variants | Yes | Yes | No | Yes | Yes |
 | Placeholders | Yes | No | No | Yes | No |
-| PDF and video previews | No | No | No | Yes | Yes |
+| PDF and video previews | Yes | No | No | Yes | Yes |
 | A table of files | Optional | No | No | Yes | Yes |
 | Duplicate uploads detected | Yes | No | No | No | No |
 | JavaScript client, non-LiveView endpoints | Yes | No | No | Partly | No |
@@ -174,8 +175,7 @@ capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 
 ## Roadmap
 
-* A PDF's first page and a video's poster as previews; video and audio
-  length.
+* Audio: its types checked by their bytes, and its length.
 * Azure and native Google Cloud Storage. Google Cloud Storage works
   through its S3 API today.
 
