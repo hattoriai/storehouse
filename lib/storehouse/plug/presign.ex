@@ -44,6 +44,9 @@ defmodule Storehouse.Plug.Presign do
     * `:existing` - a function of the conn and a checksum that gives the
       file the app has already with it, or `nil` (`:existing` of
       `Storehouse.presign_upload/4`).
+    * `:existing_many` - in place of `:existing`, a function of the conn
+      and the batch's checksums that gives a map of those the app has to
+      their files: one query for the batch (`Storehouse.Batch.presign/2`).
     * the other options of `Storehouse.Batch.presign/2` (`:accept`,
       `:max_bytes`, `:key`, `:cache`, `:expires_in`, `:adapter`,
       `:max_items`), as they are.

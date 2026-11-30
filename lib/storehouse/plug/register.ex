@@ -29,7 +29,7 @@ defmodule Storehouse.Plug.Register do
 
   ## Options
 
-    * `:owner`, `:room`, `:existing` - functions of the conn, as for
+    * `:owner`, `:room`, `:existing`, `:existing_many` - functions of the conn, as for
       `Storehouse.Plug.Presign`.
     * `:then` - a function of the conn and the results that gives the
       JSON value of each.

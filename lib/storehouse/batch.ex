@@ -54,12 +54,23 @@ defmodule Storehouse.Batch do
   `:adapter`), with `:room` shared by the batch, `:max_items`
   (`#{@max_items}`): a larger batch gives `{:error, :too_many}`, and
   `:secret`, which signs each upload's token (required).
+
+  `:existing_many`, in place of `:existing`, finds the files the app has
+  for all of a batch's checksums at once: a function of the list that
+  gives a map of each checksum found to its file, one query for the batch.
+
+      existing_many = fn checksums ->
+        Repo.all(from p in Photo, where: p.site_id == ^site.id and p.checksum in ^checksums)
+        |> Map.new(&{&1.checksum, &1.file})
+      end
   """
   @spec presign([map()], keyword()) :: {:ok, [tuple()]} | {:error, :too_many}
   def presign(items, opts \\ []) when is_list(items) do
     secret!(opts)
 
     with :ok <- at_most(items, opts) do
+      opts = existing_once(opts, Enum.map(items, &field(&1, :checksum)))
+
       {results, _room} =
         Enum.map_reduce(items, Keyword.get(opts, :room, :infinity), &presign_next(&1, &2, opts))
 
@@ -115,16 +126,60 @@ defmodule Storehouse.Batch do
   Takes the options of `Storehouse.verify_upload/2` (`:accept`,
   `:max_bytes`, `:max_pixels`, `:owner`, `:existing`, `:metadata`,
   `:adapter`), with `:room` shared by the batch (the sizes the store
-  gives), `:max_items`, and `:secret`, as for `presign/2`.
+  gives), `:max_items`, `:secret` and `:existing_many`, as for
+  `presign/2`.
+
+  The store is asked about the batch's files at once, `:max_concurrency`
+  at a time (8): their first bytes and their checksums. Then each is
+  checked in its order, so that the room and the same file twice are as
+  they would be one after the other.
   """
   @spec register([map()], keyword()) :: {:ok, [tuple()]} | {:error, :too_many}
   def register(items, opts \\ []) when is_list(items) do
     secret!(opts)
 
     with :ok <- at_most(items, opts) do
+      inspected = inspected(items, opts)
+
+      opts =
+        opts
+        |> Keyword.put(:inspected, inspected)
+        |> existing_once(Enum.map(Map.values(inspected), & &1.checksum))
+
       start = {Keyword.get(opts, :room, :infinity), %{}}
       {results, _acc} = Enum.map_reduce(items, start, &register_next(&1, &2, opts))
       {:ok, results}
+    end
+  end
+
+  defp inspected(items, opts) do
+    items
+    |> Enum.flat_map(fn item ->
+      key = field(item, :key)
+      if is_binary(key) and presigned(key, field(item, :token), opts) == :ok, do: [key], else: []
+    end)
+    |> Enum.uniq()
+    |> Task.async_stream(&{&1, Storehouse.inspect_upload(&1, opts)},
+      max_concurrency: Keyword.get(opts, :max_concurrency, 8),
+      timeout: Keyword.get(opts, :timeout, 60_000),
+      on_timeout: :kill_task
+    )
+    |> Enum.flat_map(fn
+      {:ok, {key, inspection}} -> [{key, inspection}]
+      {:exit, _reason} -> []
+    end)
+    |> Map.new()
+  end
+
+  defp existing_once(opts, checksums) do
+    case Keyword.pop(opts, :existing_many) do
+      {nil, opts} ->
+        opts
+
+      {fun, opts} when is_function(fun, 1) ->
+        wanted = checksums |> Enum.filter(&is_binary/1) |> Enum.uniq()
+        found = if wanted == [], do: %{}, else: fun.(wanted)
+        Keyword.put(opts, :existing, &Map.get(found, &1))
     end
   end
 

@@ -83,6 +83,13 @@ differently:
   one by the stream its directory names, and only the claim of a large
   one, whose directory is past the start read, stands. A document is
   found with no claim too, or with another.
+- `Storehouse.Batch.register/2` (and `Storehouse.Plug.Register`) asks
+  the store about a batch's files at once, eight at a time: their first
+  bytes and checksums. A hundred files took some 300 requests one after
+  the other. Each is then checked in its order, as before.
+- `:existing_many` for a batch (`Storehouse.Batch`, the plugs): a
+  function of all its checksums at once that gives a map of those found,
+  in place of `:existing`'s one call per file.
 - A file `Storehouse.Analyzer.EditMetadata` rewrites has its stored
   variants deleted, to be drawn again from the file as it is now, as well
   as purged from a CDN.
