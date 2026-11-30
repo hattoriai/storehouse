@@ -62,6 +62,13 @@ differently:
   put in R2 by a Cloudflare Worker): `Storehouse.delete/2` and
   `delete_prefix/2` then delete them with their original, as they do a
   drawn variant.
+- `Storehouse.Archive.extract/3` unpacks a zip into a directory after
+  checking every entry: at most `:max_entries` (50,000) and `:max_bytes`
+  (10 GiB), no entry of a megabyte or more compressed past `:max_ratio`
+  (100 to one), every name a relative path inside the directory, none
+  twice and none there already; an entry larger or smaller than it
+  declared is deleted with the rest. It reads `Storehouse.Archive`'s own
+  zips.
 - `config :storehouse, tmp_dir:`: the directory of the files Storehouse
   writes to the app's disk for a while (an image analyzed or rendered,
   a download with `:analyze`), on a disk of its own for large files
