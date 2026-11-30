@@ -140,13 +140,10 @@ end
 if Code.ensure_loaded?(Ecto) do
   defmodule Storehouse.Jobs.Release do
     @moduledoc false
-    # The files a record let go of in a transaction (`Storehouse.Ecto.update/3`
-    # and `delete/3` inside one), deleted once it has committed: those the
-    # record no longer has, or all of them when it is gone. While it still
-    # has one (the transaction has not committed yet), the job fails, to be
-    # tried again; after a rollback it has it for good, and the file stays.
-    # Its arguments hold the repo, schema and primary key as an Erlang term,
-    # which only the app writes.
+    # Deletes the files a record let go of in a transaction once it has
+    # committed. A file the record still has means not committed yet: the
+    # job fails and is retried. After a rollback it keeps failing, and the
+    # file stays. Its arguments are an Erlang term only the app writes.
     @behaviour Storehouse.Job
 
     @doc false

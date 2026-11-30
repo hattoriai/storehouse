@@ -119,7 +119,6 @@ defmodule Storehouse.EctoTest do
     refute there?(root, second)
   end
 
-  # What a job does a while after: true once `fun` is, in at most 5 seconds.
   defp eventually(fun, tries \\ 100) do
     cond do
       fun.() -> true
@@ -136,7 +135,6 @@ defmodule Storehouse.EctoTest do
     {:ok, saved} =
       Repo.transaction(fn ->
         {:ok, saved} = Storehouse.Ecto.update(Repo, changeset)
-        # Not before the commit: the record may still be rolled back.
         Process.sleep(300)
         assert there?(root, first)
         saved
@@ -157,8 +155,6 @@ defmodule Storehouse.EctoTest do
         Repo.rollback(:changed_my_mind)
       end)
 
-    # The job tries a few times, finds the file still in the record, and
-    # deletes nothing.
     Process.sleep(1_000)
     assert there?(root, first)
     assert Repo.get!(User, user.id).avatar.key == first.key

@@ -362,8 +362,6 @@ if Code.ensure_loaded?(Ecto.Changeset) do
       end
     end
 
-    # Inside a transaction: each field's files deleted once it has
-    # committed, by a job that checks the record no longer has them.
     defp release_by_field(repo, record, files_of, opts) do
       for field <- file_fields(record),
           keys = Enum.map(files_of.(field), & &1.key),
@@ -375,18 +373,14 @@ if Code.ensure_loaded?(Ecto.Changeset) do
       :ok
     end
 
-    # A job of the app's runner, which runs it in another process, after
-    # the transaction: Oban's commits with it, Storehouse.Runner.Memory's
-    # process reads what is committed. Without that process, the memory
-    # runner would run it here, in the transaction, before it commits: it
-    # runs in a process of its own instead, tried again with backoff.
+    # Without its process, Storehouse.Runner.Memory runs a job in the caller,
+    # inside the transaction: it must run after the commit instead.
     defp after_commit(job, opts) do
       if inline?(Storehouse.Runner.resolve(opts[:runner])),
         do: Task.start(fn -> retried(job, 1) end),
         else: Storehouse.Runner.enqueue(job, opts)
     end
 
-    # Storehouse.Runner.Memory without its process: it runs jobs in the caller.
     defp inline?({Storehouse.Runner.Memory, opts}),
       do: is_nil(GenServer.whereis(Keyword.get(opts, :name, Storehouse.Runner.Memory)))
 
