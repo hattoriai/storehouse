@@ -138,6 +138,8 @@ differently:
 
 ### Documentation
 
+- The README says what Storehouse is for, and when a smaller library
+  fits better.
 - The Serving guide says what a bucket sends with a file (its type, and
   `attachment` for what a browser should not show), what it cannot
   (`nosniff`, a CSP), when that matters (a bucket on a host of your own
