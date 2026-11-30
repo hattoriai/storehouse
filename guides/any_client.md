@@ -249,9 +249,9 @@ The bytes go through the app, unlike the routes above, so tus suits
 clients that speak it already. A connection lost halfway carries on from
 the last byte the app has. They go into the store's upload in parts
 (S3's multipart upload, or the local store's, under its root) a part at
-a time as they come, with nothing in the system's temporary directory. Either way the file is
-checked as every upload is, its claimed type and size when it is
-created, its type by its first bytes when it is whole. `:then` is given
+a time as they come, with nothing in the system's temporary directory.
+The file is checked as every upload is, its claimed type and size when
+it is created, its type by its first bytes when it is whole. `:then` is given
 the stored file, to save it in a record.
 
 The uploads in progress are kept in ETS, one node's; behind a load

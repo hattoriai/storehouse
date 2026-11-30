@@ -56,8 +56,8 @@ defmodule Storehouse.Tus.Plug do
     * `:part_bytes` - the parts of a multipart upload, at least 5 MiB. The
       default is 8 MiB.
     * `:dir` - the directory of the uploads to a store without multipart
-      uploads. The default is `storehouse-tus` in the system's temporary
-      directory: on several nodes, one they share.
+      uploads, or of an unknown length. The default is `storehouse-tus` in
+      `Storehouse.tmp_dir/0`: on several nodes, one they share.
     * `:state` - where uploads are kept between requests, a module of
       `Storehouse.Tus.State`. The default is `Storehouse.Tus.State.ETS`.
 
@@ -233,7 +233,9 @@ defmodule Storehouse.Tus.Plug do
         _failed -> {:error, 500}
       end
     else
-      dir = Keyword.get_lazy(opts, :dir, fn -> Path.join(System.tmp_dir!(), "storehouse-tus") end)
+      dir =
+        Keyword.get_lazy(opts, :dir, fn -> Path.join(Storehouse.tmp_dir(), "storehouse-tus") end)
+
       :ok = File.mkdir_p(dir)
       path = Path.join(dir, id)
       :ok = File.write(path, "")

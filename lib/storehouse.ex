@@ -399,6 +399,24 @@ defmodule Storehouse do
   def cache_prefix, do: Application.get_env(:storehouse, :cache_prefix, "cache/")
 
   @doc """
+  Where Storehouse writes the files it needs on the app's disk for a
+  while: a download `fetch/2` cannot stream to the store, a file analyzed
+  or rendered (libvips reads files), a copy between stores that cannot
+  stream. `config :storehouse, tmp_dir: "/mnt/scratch"` puts them on a
+  disk of their own, for large files; the default is the system's
+  (`System.tmp_dir!/0`). Each is deleted once it is no longer needed.
+  """
+  @spec tmp_dir() :: Path.t()
+  def tmp_dir, do: Application.get_env(:storehouse, :tmp_dir) || System.tmp_dir!()
+
+  @doc false
+  def tmp_path(name) do
+    dir = tmp_dir()
+    :ok = File.mkdir_p(dir)
+    Path.join(dir, "storehouse-#{name}-#{System.unique_integer([:positive])}")
+  end
+
+  @doc """
   The prefix of the keys of expiring files (`:expires_in`): `"expiring/"`,
   or `config :storehouse, expiring_prefix: "expires/"`.
   """
@@ -1330,6 +1348,14 @@ defmodule Storehouse do
   `:max_bytes` holds for every answer, a redirect's or an error's as much
   as the file's, and `:timeout` for the whole of it: no answer is read
   further than either.
+
+  To a store that streams (`c:Storehouse.Adapter.stream_open/2`: S3, the
+  local disk), the download goes straight into the store as it comes,
+  with nothing on the app's disk: its first bytes are checked before the
+  rest is sent on, and a file it refuses, or one the same as a file of
+  `:existing` (found by its checksum, once it is whole), does not stay.
+  With `:analyze` or `:preview`, which read the file on the app's disk,
+  or to another store, it is downloaded to `tmp_dir/0` first.
   """
   @spec fetch(String.t(), keyword()) :: {:ok, Storehouse.File.t()} | {:error, term()}
   def fetch(url, opts) when is_binary(url) do
@@ -1343,16 +1369,218 @@ defmodule Storehouse do
     hosts = Keyword.fetch!(opts, :hosts)
     schemes = if Keyword.get(opts, :http, false), do: ["https", "http"], else: ["https"]
 
-    with {:ok, uri} <- allowed(url, hosts, schemes),
-         {:ok, path, uri} <- download(uri, hosts, schemes, opts, @max_redirects) do
+    with {:ok, uri} <- allowed(url, hosts, schemes) do
+      if streams?(opts),
+        do: stream_download(uri, hosts, schemes, opts, @max_redirects),
+        else: fetch_to_disk(uri, hosts, schemes, opts)
+    end
+  end
+
+  defp fetch_to_disk(uri, hosts, schemes, opts) do
+    with {:ok, path, uri} <- download(uri, hosts, schemes, opts, @max_redirects) do
       try do
-        name = uri.path |> to_string() |> Path.basename() |> URI.decode()
-        store(path, Keyword.put_new(opts, :name, if(name == "", do: "file", else: name)))
+        store(path, Keyword.put_new(opts, :name, fetched_name(uri)))
       after
         File.rm(path)
       end
     end
   end
+
+  defp fetched_name(uri) do
+    name = uri.path |> to_string() |> Path.basename() |> URI.decode()
+    if name == "", do: "file", else: name
+  end
+
+  defp streams?(opts) do
+    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+
+    supports?(adapter, :stream_open, 2) and Keyword.get(opts, :analyze, []) == [] and
+      is_nil(opts[:preview])
+  end
+
+  defp stream_download(_uri, _hosts, _schemes, _opts, -1), do: {:error, :too_many_redirects}
+
+  defp stream_download(uri, hosts, schemes, opts, redirects) do
+    timeout = Keyword.get(opts, :timeout, 10_000)
+    deadline = System.monotonic_time(:millisecond) + timeout
+    name = clean_name(Keyword.get_lazy(opts, :name, fn -> fetched_name(uri) end))
+    opts = Keyword.put_new_lazy(opts, :adapter, &adapter/0)
+    sink = %{name: name, opts: opts, head: <<>>, open: nil}
+
+    request =
+      Storehouse.HTTP.base(:get, URI.to_string(uri), [],
+        timeout: timeout,
+        connect_timeout: timeout,
+        into: &streamed(&1, &2, opts[:max_bytes], deadline, sink)
+      )
+
+    case Req.request(request) do
+      {:ok, %Req.Response{status: status} = response} when status in 200..299 ->
+        sink = Req.Response.get_private(response, :sink, sink)
+
+        case Req.Response.get_private(response, :refused) do
+          nil -> stream_stored(sink, response)
+          reason -> abort_sink(sink, {:error, reason})
+        end
+
+      {:ok, %Req.Response{private: %{refused: reason}} = response} ->
+        abort_sink(Req.Response.get_private(response, :sink, sink), {:error, reason})
+
+      {:ok, %Req.Response{status: status} = response} when status in [301, 302, 303, 307, 308] ->
+        with [location | _] <- Req.Response.get_header(response, "location"),
+             {:ok, next} <- allowed(URI.to_string(URI.merge(uri, location)), hosts, schemes) do
+          stream_download(next, hosts, schemes, opts, redirects - 1)
+        else
+          [] -> {:error, {:http, status}}
+          error -> error
+        end
+
+      {:ok, %Req.Response{status: status}} ->
+        {:error, {:http, status}}
+
+      {:error, error} ->
+        {:error, Map.get(error, :reason, error)}
+    end
+  end
+
+  defp streamed({:data, data}, {request, response}, max, deadline, sink) do
+    bytes = Req.Response.get_private(response, :bytes, 0) + byte_size(data)
+    response = Req.Response.put_private(response, :bytes, bytes)
+
+    cond do
+      is_integer(max) and bytes > max ->
+        {:halt, {request, Req.Response.put_private(response, :refused, :too_large)}}
+
+      System.monotonic_time(:millisecond) > deadline ->
+        {:halt, {request, Req.Response.put_private(response, :refused, :timeout)}}
+
+      response.status in 200..299 ->
+        sink = Req.Response.get_private(response, :sink, sink)
+
+        case sink_write(sink, data, response) do
+          {:ok, sink} ->
+            {:cont, {request, Req.Response.put_private(response, :sink, sink)}}
+
+          {:error, reason, sink} ->
+            response = response |> Req.Response.put_private(:sink, sink)
+            {:halt, {request, Req.Response.put_private(response, :refused, reason)}}
+        end
+
+      true ->
+        {:cont, {request, response}}
+    end
+  end
+
+  defp sink_write(%{open: nil} = sink, data, response) do
+    sink = %{sink | head: sink.head <> data}
+
+    if byte_size(sink.head) >= Check.head_size() do
+      case open_sink(sink, announced(response)) do
+        {:ok, sink} -> {:ok, sink}
+        {:error, reason} -> {:error, reason, sink}
+      end
+    else
+      {:ok, sink}
+    end
+  end
+
+  defp sink_write(%{open: open} = sink, data, _response) do
+    adapter = sink.opts[:adapter]
+
+    with :ok <- fits(open.bytes + byte_size(data), sink.opts[:room]),
+         {:ok, stream} <- adapter.stream_write(open.stream, data) do
+      open = %{
+        open
+        | stream: stream,
+          bytes: open.bytes + byte_size(data),
+          hash: :crypto.hash_update(open.hash, data)
+      }
+
+      {:ok, %{sink | open: open}}
+    else
+      {:error, reason} -> {:error, reason, sink}
+    end
+  end
+
+  defp announced(response) do
+    with [length | _] <- Req.Response.get_header(response, "content-length"),
+         {bytes, ""} <- Integer.parse(length) do
+      bytes
+    else
+      _other -> nil
+    end
+  end
+
+  defp open_sink(%{head: head, name: name, opts: opts} = sink, bytes) do
+    adapter = opts[:adapter]
+
+    claim =
+      Keyword.get_lazy(opts, :content_type, fn -> Check.content_type(Path.extname(name)) end)
+
+    with {:ok, metadata} <- initial_metadata(opts),
+         {:ok, described} <- Check.describe_head(head, bytes || byte_size(head), claim, opts),
+         :ok <- fits(bytes || byte_size(head), opts[:room]),
+         :ok <- accepted(described.content_type, Keyword.get(opts, :accept)),
+         {:ok, key} <- new_key(opts, name, described.content_type),
+         meta = cache_control(%{name: name, content_type: described.content_type}, opts),
+         {:ok, stream} <- adapter.stream_open(key, meta),
+         {:ok, stream} <- adapter.stream_write(stream, head) do
+      open = %{
+        key: key,
+        stream: stream,
+        described: described,
+        metadata: metadata,
+        bytes: byte_size(head),
+        hash: :crypto.hash_update(:crypto.hash_init(:sha256), head)
+      }
+
+      {:ok, %{sink | head: <<>>, open: open}}
+    end
+  end
+
+  defp stream_stored(%{open: nil} = sink, response) do
+    with {:ok, sink} <- open_sink(sink, Req.Response.get_private(response, :bytes, 0)),
+         do: stream_stored(sink, response)
+  end
+
+  defp stream_stored(%{open: open, name: name, opts: opts} = sink, _response) do
+    adapter = opts[:adapter]
+    checksum = Base.encode64(:crypto.hash_final(open.hash))
+
+    with :ok <- fits(open.bytes, opts[:room]),
+         {:ok, url} <- adapter.stream_close(open.stream) do
+      file = %Storehouse.File{
+        key: open.key,
+        url: url,
+        name: name,
+        content_type: open.described.content_type,
+        bytes: open.bytes,
+        width: open.described.width,
+        height: open.described.height,
+        checksum: checksum,
+        metadata: open.metadata
+      }
+
+      case known(opts, checksum) do
+        {:existing, existing} ->
+          _deleted = adapter.delete(open.key)
+          {:existing, existing}
+
+        :new ->
+          Storehouse.Notify.notify(:stored, %{file: file}, opts)
+          {:ok, file}
+      end
+    else
+      {:error, reason} -> abort_sink(sink, {:error, reason})
+    end
+  end
+
+  defp abort_sink(%{open: %{stream: stream}, opts: opts}, error) do
+    _aborted = opts[:adapter].stream_abort(stream)
+    error
+  end
+
+  defp abort_sink(_sink, error), do: error
 
   @doc """
   Whether `fetch/2` takes `url` with `hosts` (`https` only).
@@ -1390,7 +1618,7 @@ defmodule Storehouse do
 
   defp download(uri, hosts, schemes, opts, redirects) do
     timeout = Keyword.get(opts, :timeout, 10_000)
-    path = Path.join(System.tmp_dir!(), "storehouse-#{System.unique_integer([:positive])}")
+    path = tmp_path("fetch")
     {:ok, io} = File.open(path, [:write, :binary, :exclusive])
     deadline = System.monotonic_time(:millisecond) + timeout
 

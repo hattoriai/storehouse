@@ -742,7 +742,7 @@ defmodule Storehouse.Variants do
   # Downloads the original, renders it and stores the variant.
   defp made(file, variant, key, adapter, {renderer, renderer_opts}) do
     base =
-      Path.join(System.tmp_dir!(), "storehouse-variant-#{System.unique_integer([:positive])}")
+      Storehouse.tmp_path("variant")
 
     source = base <> "-original" <> Path.extname(file.key)
     destination = base <> "." <> Variant.extension(variant.format)
