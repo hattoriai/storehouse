@@ -410,7 +410,6 @@ defmodule Storehouse do
   def tmp_dir, do: Application.get_env(:storehouse, :tmp_dir) || System.tmp_dir!()
 
   @doc false
-  # A new path in `tmp_dir/0`, its directory made.
   def tmp_path(name) do
     dir = tmp_dir()
     :ok = File.mkdir_p(dir)
@@ -1392,8 +1391,6 @@ defmodule Storehouse do
     if name == "", do: "file", else: name
   end
 
-  # Straight into the store: one that streams, when nothing reads the file
-  # on the app's disk.
   defp streams?(opts) do
     adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
 
@@ -1446,7 +1443,6 @@ defmodule Storehouse do
     end
   end
 
-  # Each chunk counted, as `received/5` counts them; a 2xx's into the sink.
   defp streamed({:data, data}, {request, response}, max, deadline, sink) do
     bytes = Req.Response.get_private(response, :bytes, 0) + byte_size(data)
     response = Req.Response.put_private(response, :bytes, bytes)
@@ -1475,8 +1471,6 @@ defmodule Storehouse do
     end
   end
 
-  # The head kept until it is whole, then checked, and the store's stream
-  # opened with it; the rest written on.
   defp sink_write(%{open: nil} = sink, data, response) do
     sink = %{sink | head: sink.head <> data}
 
@@ -1508,8 +1502,6 @@ defmodule Storehouse do
     end
   end
 
-  # The size the answer says it has, for the first checks; the bytes are
-  # counted again as they come.
   defp announced(response) do
     with [length | _] <- Req.Response.get_header(response, "content-length"),
          {bytes, ""} <- Integer.parse(length) do
@@ -1519,8 +1511,6 @@ defmodule Storehouse do
     end
   end
 
-  # The head checked as store/2 checks a file, the key made, and the head
-  # the first bytes of the store's stream.
   defp open_sink(%{head: head, name: name, opts: opts} = sink, bytes) do
     adapter = opts[:adapter]
 
@@ -1548,8 +1538,6 @@ defmodule Storehouse do
     end
   end
 
-  # The whole answer in the store's stream: the stream closed, then the same
-  # file of `:existing` looked for with its checksum, as verify_upload/2 does.
   defp stream_stored(%{open: nil} = sink, response) do
     with {:ok, sink} <- open_sink(sink, Req.Response.get_private(response, :bytes, 0)),
          do: stream_stored(sink, response)

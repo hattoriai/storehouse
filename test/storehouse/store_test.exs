@@ -9,8 +9,6 @@ defmodule Storehouse.StoreTest do
 
   defp fixture(name), do: Path.join(@fixtures, name)
 
-  # The local store, telling the test how a file came to it: whole, from a
-  # file on the app's disk (`put/3`), or as a stream.
   defmodule Told do
     @moduledoc false
     alias Storehouse.Local
@@ -174,7 +172,6 @@ defmodule Storehouse.StoreTest do
                  adapter: Told
                )
 
-      # Given to the store as a stream, never whole from a file here.
       assert_received {:stream_open, key} when key == file.key
       refute_received {:put, _key}
 
@@ -182,7 +179,6 @@ defmodule Storehouse.StoreTest do
       assert %{name: "big.zip", content_type: "application/zip", bytes: 1_048_576} = file
       assert file.checksum == Base.encode64(:crypto.hash(:sha256, data))
       assert File.read!(Path.join(root, file.key)) == data
-      # Not one byte was written to the temporary directory.
       refute File.exists?(tmp)
     end
 
