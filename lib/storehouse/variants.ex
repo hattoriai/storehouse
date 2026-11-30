@@ -36,6 +36,13 @@ defmodule Storehouse.Variants do
       default is `"variants/"`.
     * `:timeout` - how long a caller waits for a variant another is making,
       in milliseconds. The default is 60 seconds.
+    * `:stored` - whether the variants are kept in the store under
+      `:prefix`, to be deleted with their original. The default is `true`
+      for a renderer that draws them (`Storehouse.Renderer.Vix`), and
+      `false` for a renderer of URLs (`Storehouse.Renderer.Imgproxy`), whose
+      variants a CDN keeps; `true` with one says that something keeps them
+      in this store (a Worker that puts imgproxy's in the bucket, under
+      `variants/<original key>/`).
     * `:secret` - at least 32 bytes (the endpoint's `secret_key_base`),
       which signs a file's own crop in the plug's URLs. Needed only for
       `:crop` without a renderer of URLs.
@@ -293,6 +300,8 @@ defmodule Storehouse.Variants do
   # Whether variants are stored: a preset, and a renderer that renders.
   def stored?(opts \\ []), do: stored(config(opts))
 
+  defp stored(%{stored: stored}) when is_boolean(stored), do: stored
+
   defp stored(config) do
     case config.renderer do
       {renderer, _} -> config.presets != %{} and exports?(renderer, :render, 4)
@@ -354,6 +363,7 @@ defmodule Storehouse.Variants do
       url: config |> Keyword.get(:url, "/variants") |> String.trim_trailing("/"),
       prefix: Keyword.get(config, :prefix, "variants/"),
       timeout: Keyword.get(config, :timeout, 60_000),
+      stored: Keyword.get(config, :stored),
       secret: Keyword.get(config, :secret)
     }
   end

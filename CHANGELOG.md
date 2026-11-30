@@ -57,6 +57,11 @@ differently:
   `Storehouse.preview_url/2` gives its URL. A PDF's and a video's
   variants, and `Storehouse.Variants.Plug`'s, are drawn from it.
 - `Storehouse.Analyzer.Duration`: a video's length, with `ffprobe`.
+- `Storehouse.Variants`'s `stored: true` says that a renderer of URLs'
+  variants are kept in the store under the variants' prefix (imgproxy's,
+  put in R2 by a Cloudflare Worker): `Storehouse.delete/2` and
+  `delete_prefix/2` then delete them with their original, as they do a
+  drawn variant.
 - `config :storehouse, tmp_dir:`: the directory of the files Storehouse
   writes to the app's disk for a while (an image analyzed or rendered,
   a download with `:analyze`), on a disk of its own for large files
@@ -78,6 +83,9 @@ differently:
   one by the stream its directory names, and only the claim of a large
   one, whose directory is past the start read, stands. A document is
   found with no claim too, or with another.
+- A file `Storehouse.Analyzer.EditMetadata` rewrites has its stored
+  variants deleted, to be drawn again from the file as it is now, as well
+  as purged from a CDN.
 - `Storehouse.Ecto.update/3` and `delete/3` inside a transaction delete
   the files the record let go of once it has committed. Before, they
   deleted none, and the app had to after the commit. A job reads the

@@ -30,8 +30,10 @@ defmodule Storehouse.Analyzer.EditMetadata do
   is `:skipped` and the file left as it is. A file the editor cannot read
   fails the step, with why, and the stored file is left as it was.
 
-  A file rewritten is purged from a CDN in front (`Storehouse.Purge`), as
-  a deleted file is: its URLs, its variants' and its cache tag. A browser
+  A file rewritten has its stored variants deleted (`Storehouse.Variants`),
+  to be drawn again from it, and is purged from a CDN in front
+  (`Storehouse.Purge`), as a deleted file is: its URLs, its variants' and
+  its cache tag. A browser
   that cached it keeps its copy until it expires.
 
   Its result: `"changed"`, whether the file was rewritten; and when it
@@ -103,6 +105,7 @@ defmodule Storehouse.Analyzer.EditMetadata do
          bytes = File.stat!(to).size,
          meta = %{content_type: file.content_type, bytes: bytes, checksum: checksum},
          {:ok, _url} <- adapter.put(file.key, to, meta) do
+      Storehouse.Variants.delete(file.key, opts)
       Storehouse.Purge.deleted(file.key, opts)
       done = %{"changed" => true, "bytes" => bytes, "checksum" => checksum}
       {:ok, Map.merge(done(changes), done), to}

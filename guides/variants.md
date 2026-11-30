@@ -318,7 +318,21 @@ of them: `Storehouse.delete/2` of an original deletes them too, and
 prefix. This happens when variants are configured with a renderer that
 stores them, on a store that lists files (`Storehouse.Local`,
 `Storehouse.S3`). Variants that imgproxy and a CDN keep are theirs to
-expire.
+expire, unless the CDN keeps them in the same bucket under the same
+prefix, as a Cloudflare Worker can in R2: say so with `stored: true`, and
+they are deleted with their original too.
+
+```elixir
+config :storehouse, Storehouse.Variants,
+  renderer: {Storehouse.Renderer.Imgproxy, url: "https://images.example.com", key: …, salt: …},
+  presets: [photo: [widths: [640, 1280, 2048]]],
+  # The Worker keeps each variant in the bucket, under variants/<original key>/.
+  stored: true
+```
+
+A file rewritten in place (`Storehouse.Analyzer.EditMetadata`) has its
+variants deleted too, to be drawn again from the file as it is now, and
+both are purged from a CDN in front.
 
 ## Telemetry
 
