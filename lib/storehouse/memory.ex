@@ -119,8 +119,9 @@ defmodule Storehouse.Memory do
     %URI{path: "/" <> key, query: query} = URI.parse(url)
     params = URI.decode_query(query || "")
 
-    with {bytes, ""} <- Integer.parse(params["bytes"] || ""),
-         true <- bytes == byte_size(body),
+    with {mode, limit} <- Storehouse.Local.parse_signed_size(params["bytes"]),
+         true <-
+           if(mode == :exactly, do: byte_size(body) == limit, else: byte_size(body) <= limit),
          {expires, ""} <- Integer.parse(params["expires"] || ""),
          true <- expires >= System.system_time(:second),
          true <- params["checksum"] in [nil, Base.encode64(:crypto.hash(:sha256, body))] do
@@ -236,7 +237,7 @@ defmodule Storehouse.Memory do
       query =
         %{
           "type" => meta.content_type,
-          "bytes" => meta.bytes,
+          "bytes" => Storehouse.Local.signed_size(meta),
           "expires" => System.system_time(:second) + Keyword.get(opts, :expires_in, 600)
         }
         |> then(&if meta[:checksum], do: Map.put(&1, "checksum", meta.checksum), else: &1)

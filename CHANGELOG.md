@@ -69,6 +69,12 @@ differently:
   twice and none there already; an entry larger or smaller than it
   declared is deleted with the rest. It reads `Storehouse.Archive`'s own
   zips.
+- `Storehouse.presign_upload/4` with `bytes` `nil` signs an upload of any
+  size up to `:max_bytes`, then required: a file another machine makes,
+  whose size is known only once made (a PDF a renderer sets).
+  `Storehouse.Local.Plug` takes no more; on S3, which cannot bound a `PUT`
+  whose length it did not sign, `verify_upload/2` with the same
+  `:max_bytes` deletes a larger file.
 - `config :storehouse, tmp_dir:`: the directory of the files Storehouse
   writes to the app's disk for a while (an image analyzed or rendered,
   a download with `:analyze`), on a disk of its own for large files

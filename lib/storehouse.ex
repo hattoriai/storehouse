@@ -638,13 +638,26 @@ defmodule Storehouse do
     * `:adapter` and `:key`, as for `store/2`. The adapter must sign
       uploads (`c:Storehouse.Adapter.presign_upload/3`): `Storehouse.Local`
       and `Storehouse.S3` do; another gives `{:error, :not_supported}`.
+
+  ## Of a size not known yet
+
+  `bytes` `nil` signs an upload of any size up to `:max_bytes`, which is
+  then required: a file made on another machine (a PDF a renderer sets)
+  whose size is known only once it is made. `Storehouse.Local.Plug` takes
+  no more than `:max_bytes`; S3 cannot bound a `PUT` it did not sign the
+  size of, so `verify_upload/2`, given the same `:max_bytes`, checks the
+  size the store has and deletes a file past it.
   """
-  @spec presign_upload(String.t(), String.t() | nil, non_neg_integer(), keyword()) ::
+  @spec presign_upload(String.t(), String.t() | nil, non_neg_integer() | nil, keyword()) ::
           {:ok,
            %{key: Storehouse.Adapter.key(), method: String.t(), url: String.t(), headers: map()}}
           | {:existing, Storehouse.File.t()}
           | {:error, term()}
-  def presign_upload(name, claim, bytes, opts \\ []) when is_integer(bytes) and bytes >= 0 do
+  def presign_upload(name, claim, bytes, opts \\ [])
+      when (is_integer(bytes) and bytes >= 0) or is_nil(bytes) do
+    unless bytes || match?(max when is_integer(max) and max > 0, opts[:max_bytes]),
+      do: raise(ArgumentError, "an upload of unknown size (bytes nil) needs :max_bytes")
+
     adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
     type = Check.claimed(claim)
     name = clean_name(name)
@@ -657,16 +670,22 @@ defmodule Storehouse do
          :ok <- accepted(type, Keyword.get(opts, :accept)),
          {:ok, checksum} <- claimed_checksum(opts[:checksum]),
          :new <- known(opts, checksum),
-         :ok <- fits(bytes, opts[:room]),
+         :ok <- if(bytes, do: fits(bytes, opts[:room]), else: :ok),
          :ok <-
-           if(is_integer(opts[:max_bytes]) and bytes > opts[:max_bytes],
+           if(is_integer(bytes) and is_integer(opts[:max_bytes]) and bytes > opts[:max_bytes],
              do: {:error, :too_large},
              else: :ok
            ),
          {:ok, key} <- new_key_for(opts, name, type),
          meta =
            cache_control(
-             %{name: name, content_type: type, bytes: bytes, checksum: checksum},
+             %{
+               name: name,
+               content_type: type,
+               bytes: bytes,
+               max_bytes: if(is_nil(bytes), do: opts[:max_bytes]),
+               checksum: checksum
+             },
              opts
            ),
          {:ok, upload} <-
