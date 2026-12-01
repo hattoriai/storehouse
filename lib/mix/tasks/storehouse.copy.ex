@@ -91,6 +91,7 @@ defmodule Mix.Tasks.Storehouse.Copy do
 
     if Code.ensure_loaded?(store),
       do: store,
-      else: Mix.raise("No store #{name}: --#{option} names a store of `config :storehouse, stores:`")
+      else:
+        Mix.raise("No store #{name}: --#{option} names a store of `config :storehouse, stores:`")
   end
 end
