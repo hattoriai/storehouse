@@ -7,15 +7,22 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
 A stored file says which store it is in, by the store's name, and files
-move from one store to another with their records.
+move from one store to another with their records. Files are stored from
+memory or a data URL, an image's sides and shape are checked, S3 keeps
+files encrypted with a KMS key and in a storage class, and Igniter sets
+Storehouse up and upgrades it.
 
 To upgrade from 0.5, nothing in an app's code has to change: an app that
 names no stores works as before. To have files record their store, name
 the stores, `config :storehouse, stores: [media: MyApp.Media, ...]`, and,
 when you choose, write the names into the files stored before with
-`mix storehouse.backfill_store_names`; the [Upgrading](upgrading.html)
-guide has the steps. Three things work differently:
+`mix storehouse.backfill_store_names`; with Igniter,
+`mix igniter.upgrade storehouse` names the stores and prints those
+commands. The [Upgrading](upgrading.html) guide has the steps. Three
+things work differently:
 
 - **Breaking:** a library of files (`Storehouse.Ecto.Blob`) keeps its
   store's name in `store`, `"media"`, where it kept the module's,
