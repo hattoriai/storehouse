@@ -110,6 +110,7 @@ defmodule Storehouse.MixProject do
         "guides/variants.md",
         "guides/background.md",
         "guides/features.md",
+        "guides/upgrading.md",
         "CHANGELOG.md"
       ],
       groups_for_modules: [

@@ -14,7 +14,8 @@ To upgrade from 0.5, nothing in an app's code has to change: an app that
 names no stores works as before. To have files record their store, name
 the stores, `config :storehouse, stores: [media: MyApp.Media, ...]`, and,
 when you choose, write the names into the files stored before with
-`mix storehouse.backfill_store_names`. Three things work differently:
+`mix storehouse.backfill_store_names`; the [Upgrading](upgrading.html)
+guide has the steps. Three things work differently:
 
 - **Breaking:** a library of files (`Storehouse.Ecto.Blob`) keeps its
   store's name in `store`, `"media"`, where it kept the module's,
