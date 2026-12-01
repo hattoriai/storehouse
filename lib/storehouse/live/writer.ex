@@ -124,6 +124,7 @@ if Code.ensure_loaded?(Phoenix.LiveView.UploadWriter) do
     defp file(state, url) do
       %Storehouse.File{
         key: state.key,
+        store: state.adapter,
         url: url,
         name: state.name,
         content_type: state.type,

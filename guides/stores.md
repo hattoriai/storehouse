@@ -106,8 +106,11 @@ read from `config :storehouse, Storehouse.S3` (or `Storehouse.Local`), as
 before. With `use Storehouse.S3, otp_app: :my_app`, a store's config is
 `config :my_app, MyApp.PrivateFiles, …`.
 
-A `Storehouse.File` does not record its store: the field (or the call)
-names it.
+A `Storehouse.File` has the store it was stored in, `file.store`: an app
+whose files of one kind go to one store and the others to another (the
+videos to one, the documents to another) knows where each one is. In JSON
+it is the module's name, `"MyApp.Media"`. The call (or the field) still
+names the store to use; `file.store` says where the file went.
 
 ## Moving to another store
 

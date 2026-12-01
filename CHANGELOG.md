@@ -7,6 +7,15 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- A stored file has its store, `Storehouse.File`'s `:store`: the module
+  it was stored with (`Storehouse.adapter/0` when none was given). An app
+  with more than one store (videos in one, other files in another) knows
+  where each file is. In JSON and in a record's column it is the module's
+  name, `"MyApp.Videos"`, as `Storehouse.Ecto.Blob` keeps it. A file kept
+  before has none (`nil`), as has one whose module is gone.
+
 ## [0.5.0] - 2026-11-30
 
 A PDF and a video have a preview, and thumbnails drawn from it; files go

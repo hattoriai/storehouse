@@ -2,7 +2,7 @@ if Code.ensure_loaded?(Ecto.Type) do
   defmodule Storehouse.Ecto.File do
     @moduledoc """
     An Ecto type for a stored file (`Storehouse.File`) in a record's column:
-    a map (JSON) of its key, URL, name, type, size,
+    a map (JSON) of its key, store, URL, name, type, size,
     checksum, width, height, metadata (`Storehouse.Metadata`) and analysis
     (`Storehouse.Analysis`, each step's as `Storehouse.Analysis.to_map/1`). No table of files: the record has its file.
 
@@ -36,7 +36,7 @@ if Code.ensure_loaded?(Ecto.Type) do
 
     use Ecto.ParameterizedType
 
-    @fields ~w(key url name content_type bytes width height checksum preview metadata)a
+    @fields ~w(key store url name content_type bytes width height checksum preview metadata)a
 
     @impl true
     def init(opts), do: %{store: Keyword.get(opts, :store)}
@@ -63,7 +63,10 @@ if Code.ensure_loaded?(Ecto.Type) do
     def dump(nil, _dumper, _params), do: {:ok, nil}
 
     def dump(%Storehouse.File{} = file, _dumper, _params) do
-      map = file |> Map.take(@fields) |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
+      map =
+        file
+        |> Map.take(@fields)
+        |> Map.new(fn {k, v} -> {Atom.to_string(k), Storehouse.File.json_value(k, v)} end)
 
       analysis =
         Map.new(file.analysis || %{}, fn {step, a} -> {step, Storehouse.Analysis.to_map(a)} end)
@@ -112,6 +115,7 @@ if Code.ensure_loaded?(Ecto.Type) do
             struct!(Storehouse.File, %{
               fields
               | name: fields.name || Path.basename(fields.key),
+                store: Storehouse.File.store_of(fields.store),
                 metadata: if(is_map(fields.metadata), do: fields.metadata, else: %{})
             })
             |> Map.put(:analysis, analysis(Map.get(map, "analysis")))},

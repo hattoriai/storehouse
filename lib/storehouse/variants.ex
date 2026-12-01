@@ -775,6 +775,7 @@ defmodule Storehouse.Variants do
       {:ok,
        %Storehouse.File{
          key: key,
+         store: adapter,
          url: adapter.url(key),
          name: Path.basename(key),
          bytes: head.bytes,
@@ -811,6 +812,7 @@ defmodule Storehouse.Variants do
         {:made,
          %Storehouse.File{
            key: key,
+           store: adapter,
            url: url,
            name: meta.name,
            bytes: meta.bytes,

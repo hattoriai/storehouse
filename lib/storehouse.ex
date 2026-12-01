@@ -179,6 +179,7 @@ defmodule Storehouse do
          {:ok, url} <- put(adapter, key, path, meta) do
       file = %Storehouse.File{
         key: key,
+        store: adapter,
         url: url,
         name: name,
         content_type: description.content_type,
@@ -542,7 +543,7 @@ defmodule Storehouse do
     with :ok <- supported(adapter, :copy, 2),
          :ok <- copy_once(adapter, from, to) do
       unless opts[:keep_cached], do: forget(from, adapter, opts)
-      {:ok, %{file | key: to, url: adapter.url(to)}}
+      {:ok, %{file | key: to, store: adapter, url: adapter.url(to)}}
     end
   end
 
@@ -1015,6 +1016,7 @@ defmodule Storehouse do
            checked(Check.describe_head(head, size, signed, opts), signed, opts, adapter, key) do
       file = %Storehouse.File{
         key: key,
+        store: adapter,
         url: adapter.url(key),
         name: clean_name(Keyword.get(opts, :name, Path.basename(key))),
         content_type: signed,
@@ -1614,6 +1616,7 @@ defmodule Storehouse do
          {:ok, url} <- adapter.stream_close(open.stream) do
       file = %Storehouse.File{
         key: open.key,
+        store: adapter,
         url: url,
         name: name,
         content_type: open.described.content_type,

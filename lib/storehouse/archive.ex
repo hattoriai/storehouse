@@ -230,7 +230,8 @@ defmodule Storehouse.Archive do
   defp kept_entry({name, {:stored, key}}) when is_binary(key), do: {name, {:stored, key}}
 
   defp kept_entry({_name, {:call, {m, f, a}}} = entry)
-       when is_atom(m) and is_atom(f) and is_list(a), do: entry
+       when is_atom(m) and is_atom(f) and is_list(a),
+       do: entry
 
   defp kept_entry({name, binary}) when is_binary(binary) do
     if byte_size(binary) <= @max_inline,
@@ -695,6 +696,7 @@ defmodule Storehouse.Archive do
       {:ok,
        %Storehouse.File{
          key: key,
+         store: adapter,
          url: url,
          name: Path.basename(key),
          content_type: type,

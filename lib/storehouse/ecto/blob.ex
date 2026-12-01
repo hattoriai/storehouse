@@ -139,6 +139,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
 
       %Storehouse.File{
         key: key,
+        store: adapter,
         url: adapter.url(key),
         name: blob.name,
         content_type: blob.content_type,

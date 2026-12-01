@@ -4,6 +4,10 @@ defmodule Storehouse.File do
   its records (or a document's data) to show and serve it again.
 
     * `:key` - its key in the store (`Storehouse.key/2`).
+    * `:store` - the store it is kept in, a module (`Storehouse.adapter/0`
+      when none was given): for an app with more than one store, to know
+      where to serve or delete it from. `nil` for a file kept before
+      Storehouse gave it, or whose module is gone.
     * `:url` - its URL, from the store.
     * `:name` - the client's file name, for display only
       (`Storehouse.clean_name/1`).
@@ -29,12 +33,14 @@ defmodule Storehouse.File do
   A file encodes as JSON (`JSON.Encoder` on Elixir 1.18 and later, and
   `Jason.Encoder` when Jason is there) with its fields and metadata, but
   not its analysis: what a file's EXIF says can hold where a photo was
-  taken. `to_map/2` chooses what goes.
+  taken. Its store is the module's name, `"MyApp.Videos"`. `to_map/2`
+  chooses what goes.
   """
 
   @enforce_keys [:key, :url, :name, :content_type, :bytes]
   defstruct [
     :key,
+    :store,
     :url,
     :name,
     :content_type,
@@ -49,6 +55,7 @@ defmodule Storehouse.File do
 
   @type t :: %__MODULE__{
           key: Storehouse.Adapter.key(),
+          store: module() | nil,
           url: String.t(),
           name: String.t(),
           content_type: String.t(),
@@ -61,7 +68,7 @@ defmodule Storehouse.File do
           analysis: %{String.t() => Storehouse.Analysis.t()}
         }
 
-  @public ~w(key url name content_type bytes width height checksum preview metadata)a
+  @public ~w(key store url name content_type bytes width height checksum preview metadata)a
 
   @doc "Whether the file is an image (PNG, JPEG, GIF or WebP)."
   @spec image?(t()) :: boolean()
@@ -146,9 +153,25 @@ defmodule Storehouse.File do
     file
     |> Map.from_struct()
     |> Map.take(Enum.filter(fields, &(&1 in @public)))
-    |> Map.new(fn {field, value} -> {Atom.to_string(field), value} end)
+    |> Map.new(fn {field, value} -> {Atom.to_string(field), json_value(field, value)} end)
     |> put_analysis_map(file.analysis || %{}, Keyword.get(opts, :analysis, []))
   end
+
+  @doc false
+  # The store as its module's name, as `Storehouse.Ecto.Blob` keeps it.
+  def json_value(:store, store) when is_atom(store) and not is_nil(store), do: inspect(store)
+  def json_value(_field, value), do: value
+
+  @doc false
+  # The store of a name from JSON: a module that is there, or `nil`.
+  def store_of(name) when is_binary(name) do
+    case Storehouse.Job.module(name) do
+      {:ok, module} -> module
+      {:error, _reason} -> nil
+    end
+  end
+
+  def store_of(_name), do: nil
 
   defp put_analysis_map(map, _analysis, []), do: map
 
