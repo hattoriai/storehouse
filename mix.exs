@@ -47,6 +47,8 @@ defmodule Storehouse.MixProject do
       # Storehouse.Runner.Oban, the runner of Storehouse's jobs in Oban. Optional.
       {:oban, "~> 2.19", optional: true},
       {:ecto_sql, "~> 3.12", optional: true},
+      # mix storehouse.install and the upgrades of mix igniter.upgrade. Optional.
+      {:igniter, "~> 0.9", optional: true},
       {:postgrex, "~> 0.19", only: :test},
       {:myxql, "~> 0.9", only: :test},
       {:ecto_sqlite3, "~> 0.26", only: :test},
