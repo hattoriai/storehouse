@@ -33,6 +33,10 @@ guide has the steps. Three things work differently:
 
 ### Added
 
+- `Storehouse.store_bytes/2` stores a file held in memory, and
+  `Storehouse.store_data_url/2` one sent as a base64 data URL, both
+  checked by their bytes as `store/2` checks a file, with its options;
+  past `:max_bytes`, refused before they are written or decoded.
 - An image's sides and shape are checked from its bytes, as its size
   is: `:min_width`, `:min_height`, `:max_width`, `:max_height` and
   `:aspect_ratio` (`{16, 9}` to 1%, `:square`, `:landscape`,

@@ -277,6 +277,92 @@ defmodule Storehouse do
     end
   end
 
+  @doc """
+  Checks `bytes`, a file held in memory, and stores it, as `store/2` does
+  a file on the disk: an image an API was sent as base64, an email's
+  attachment, a file the app made. It takes `store/2`'s options, and
+  gives what it gives.
+
+      {:ok, file} = Storehouse.store_bytes(png, name: "chart.png")
+
+  The bytes are written to a temporary file (`tmp_dir/0`) for the check
+  and the store, deleted once it is done; bytes past `:max_bytes` give
+  `{:error, :too_large}` before any is written.
+
+    * `:name` - the file's name, for display; its key's extension is the
+      checked type's. The default is `"file"`.
+  """
+  @spec store_bytes(binary(), keyword()) ::
+          {:ok, Storehouse.File.t()} | {:existing, Storehouse.File.t()} | {:error, term()}
+  def store_bytes(bytes, opts \\ []) when is_binary(bytes) do
+    with :ok <- within(byte_size(bytes), opts[:max_bytes]) do
+      path = tmp_path("bytes")
+
+      try do
+        File.write!(path, bytes)
+        store(path, Keyword.put_new(opts, :name, "file"))
+      after
+        File.rm(path)
+      end
+    end
+  end
+
+  @doc """
+  Checks and stores the file of a data URL, `"data:image/png;base64,…"`:
+  an image a client sent in JSON, a canvas's `toDataURL()`. Its type is
+  the claim (`:content_type`), and only the bytes make an image an image,
+  as for `store/2`. It takes `store_bytes/2`'s options.
+
+      {:ok, file} = Storehouse.store_data_url(params["image"], name: "drawing.png", accept: Storehouse.Check.images())
+
+  A URL that is not a base64 data URL gives
+  `{:error, :invalid_data_url}`; one whose bytes would be past
+  `:max_bytes` gives `{:error, :too_large}` before it is decoded.
+  """
+  @spec store_data_url(String.t(), keyword()) ::
+          {:ok, Storehouse.File.t()} | {:existing, Storehouse.File.t()} | {:error, term()}
+  def store_data_url(url, opts \\ []) when is_binary(url) do
+    with {:ok, type, data} <- data_url(url),
+         # Four characters of base64 are three bytes.
+         :ok <- within(div(byte_size(data), 4) * 3 - padding(data), opts[:max_bytes]),
+         {:ok, bytes} <- decode64(data) do
+      store_bytes(bytes, Keyword.put_new(opts, :content_type, type))
+    end
+  end
+
+  # "data:[<type>][;<parameter>...];base64,<data>", its type in lower case.
+  defp data_url("data:" <> rest) do
+    with [meta, data] <- String.split(rest, ",", parts: 2),
+         [type | params] <- String.split(meta, ";"),
+         "base64" <- List.last(params) do
+      type = if type == "", do: "application/octet-stream", else: String.downcase(type)
+      {:ok, type, String.replace(data, ~r/\s/, "")}
+    else
+      _other -> {:error, :invalid_data_url}
+    end
+  end
+
+  defp data_url(_url), do: {:error, :invalid_data_url}
+
+  defp padding(data) do
+    cond do
+      String.ends_with?(data, "==") -> 2
+      String.ends_with?(data, "=") -> 1
+      true -> 0
+    end
+  end
+
+  defp decode64(data) do
+    case Base.decode64(data) do
+      {:ok, bytes} -> {:ok, bytes}
+      :error -> {:error, :invalid_data_url}
+    end
+  end
+
+  defp within(_bytes, nil), do: :ok
+  defp within(bytes, max) when bytes <= max, do: :ok
+  defp within(_bytes, _max), do: {:error, :too_large}
+
   defp do_store(path, name, adapter, opts) do
     claim =
       Keyword.get_lazy(opts, :content_type, fn -> Check.content_type(Path.extname(name)) end)

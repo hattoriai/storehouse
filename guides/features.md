@@ -20,6 +20,7 @@ Everything Storehouse does, in one table. Each guide tells more.
 | Ecto | a file in a column (`Storehouse.Ecto.File`), or many in a list, added to (`add_files/4`), taken from (`remove_file/3`) and capped (`:max_files`), no table; temporary until the record is saved, then permanent; replaced and removed files deleted once the database has the change, inside a transaction of yours too; files no record has found and deleted (`mix storehouse.orphans`); metadata of your own (a caption, a credit) → [Ecto](ecto.md) |
 | A library of files | optional: one row per file, which records use it, a file in use never deleted → [Ecto](ecto.md#a-library-of-files) |
 | The same file again | found by its checksum before the upload, or when it is verified, and the one you have is returned → [Stores](stores.md#the-same-file-again) |
+| From memory | bytes the app holds, or a base64 data URL a client sent, checked as a file is (`store_bytes/2`, `store_data_url/2`) → [Stores](stores.md#files-from-the-server) |
 | From a URL | only from the hosts you allow, redirects checked, stopped at the size limit → [Stores](stores.md#files-from-an-address) |
 | Reading back | size and type without reading, the bytes, a stream, or a path, each refused past a size limit → [Stores](stores.md#reading-files-back) |
 | Archives | zips (compressed, AES-256, past 4 GB) or tars of stored files, streamed into the store or a response, split in parts, their size known before they are made → [Stores](stores.md#archives-a-zip-of-files) |
