@@ -17,7 +17,8 @@ defmodule Mix.Tasks.Storehouse.Orphans do
       each.
     * `--library` - a library of files (`Storehouse.Ecto.Blob`, or a schema
       of the app's); once for each.
-    * `--store` - the store, a module. The default is `Storehouse.adapter/0`.
+    * `--store` - the store, by name (`config :storehouse, stores:`). The
+      default is `Storehouse.adapter/0`.
     * `--prefix` - only the files under it.
     * `--older-than` - in seconds: newer files are never orphans. The
       default is a day.
@@ -58,7 +59,7 @@ defmodule Mix.Tasks.Storehouse.Orphans do
 
     orphans_opts =
       [older_than: Keyword.get(opts, :older_than, 86_400)] ++
-        if(store = opts[:store], do: [adapter: module!(store, "--store MyApp.Files")], else: []) ++
+        if(store = opts[:store], do: [store: store!(store)], else: []) ++
         if(prefix = opts[:prefix], do: [prefix: prefix], else: [])
 
     if opts[:delete] do
@@ -100,5 +101,12 @@ defmodule Mix.Tasks.Storehouse.Orphans do
     if Code.ensure_loaded?(module),
       do: module,
       else: Mix.raise("No module #{name}: #{example}")
+  end
+
+  defp store!(name) do
+    case Storehouse.fetch_store(name) do
+      {:ok, _store} -> name
+      :error -> module!(name, "--store media")
+    end
   end
 end

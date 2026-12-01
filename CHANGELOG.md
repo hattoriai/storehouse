@@ -7,32 +7,50 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
-A stored file says which store it is in, by the store's name.
+A stored file says which store it is in, by the store's name, and files
+move from one store to another with their records.
 
-To upgrade from 0.5: name the app's stores, `config :storehouse, stores:
-[media: MyApp.Media, ...]`, and run `mix storehouse.stores` once with the
-app's fields and libraries of files. One thing works differently:
+To upgrade from 0.5, nothing in an app's code has to change: an app that
+names no stores works as before. To have files record their store, name
+the stores, `config :storehouse, stores: [media: MyApp.Media, ...]`, and,
+when you choose, write the names into the files stored before with
+`mix storehouse.backfill_store_names`. Three things work differently:
 
-- A library of files (`Storehouse.Ecto.Blob`) keeps its store's name,
-  `"media"`, where it kept the module's, `"MyApp.Media"`. A row as it was
-  is still read; `mix storehouse.stores --library MyApp.Photo` gives it
-  the name. A blob whose store the list does not have raises when it is
-  used, where it used the default store.
+- **Breaking:** a library of files (`Storehouse.Ecto.Blob`) keeps its
+  store's name in `store`, `"media"`, where it kept the module's,
+  `"MyApp.Media"`; the default store's is `"default"`. A row as it was is
+  still read, and `mix storehouse.backfill_store_names --schema
+  Storehouse.Ecto.Blob` gives it the name. A store the list leaves out is
+  still kept by its module's name. Code that reads `blob.store` as a
+  module's name reads `Storehouse.fetch_store/1` of it instead.
+- **Breaking:** a blob whose store is neither a name of the list nor a
+  store module of the app raises when it is used, where it used the
+  default store, and could reach another file under the same key.
+- A file's map and JSON (`Storehouse.File.to_map/2`, the batch upload's
+  response, a record's column) have `"store"`. Code that compares them
+  whole sees one more key.
 
 ### Added
 
-- `config :storehouse, stores:` names the stores (`Storehouse.stores/0`),
-  and `store: :media` picks one in any call, and in an Ecto field. The
-  default store is `"default"`.
+- `config :storehouse, stores:` names the stores (`Storehouse.stores/0`,
+  `Storehouse.fetch_store/1`). `store: :media` picks one in any call, an
+  Ecto field, `Storehouse.Live.allow/3`, `Storehouse.Redirect` and
+  `Storehouse.Local.Plug`; `copy/2`, `copy_prefix/2` and
+  `mix storehouse.copy` take names. `adapter:` and modules work as before.
 - A stored file has its store's name, `Storehouse.File`'s `:store`, in
   its JSON and in a record's column too: an app with more than one store
   (videos in one, other files in another) knows where each file is. A
-  module renamed changes the list, not the records. A file kept before,
+  module renamed changes the list, not the records. A file stored before,
   or of a store the list leaves out, has none (`nil`).
-- `Storehouse.Ecto.Stores` and `mix storehouse.stores` set the store in
-  records' files: `fill/3` gives the files kept before theirs, and
-  `move/3` gives the files of one store another, after
-  `mix storehouse.copy`. Nothing runs them on its own.
+- `Storehouse.Ecto.backfill_store_names/4` and
+  `mix storehouse.backfill_store_names` write their store's name into the
+  files that have none, and into a library's rows of a module's name.
+- `Storehouse.Ecto.move/4` and `mix storehouse.move` move the files of a
+  field, or a library's, from one store to another: each file copied, its
+  record then saying the new store, and the old copy deleted. A query
+  moves a part of the records at a time, both stores in use meanwhile.
+- Both read the records a batch at a time, each batch a job of the app's
+  runner (or here, with `now: true`), and can be stopped and run again.
 
 ## [0.5.0] - 2026-11-30
 

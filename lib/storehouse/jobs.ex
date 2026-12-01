@@ -138,6 +138,34 @@ end
 
 # Storehouse.Ecto's: there when the app has Ecto.
 if Code.ensure_loaded?(Ecto) do
+  defmodule Storehouse.Jobs.StoreNames do
+    @moduledoc false
+    # A batch of `Storehouse.Ecto.backfill_store_names/4` or `move/4`: the
+    # records of its ids, each read again and locked. A record that fails
+    # fails the job, which is tried again: the records done are not done
+    # twice. Its arguments are an Erlang term only the app writes.
+    @behaviour Storehouse.Job
+
+    alias Storehouse.Ecto.StoreNames
+
+    @doc false
+    def job(batch) do
+      term = Base.encode64(:erlang.term_to_binary(batch))
+      Storehouse.Job.new(__MODULE__, %{"term" => term}, max_attempts: 5)
+    end
+
+    @impl Storehouse.Job
+    def perform(%{"term" => term}) do
+      {kind, repo, schema, field, ids, params} =
+        term |> Base.decode64!() |> :erlang.binary_to_term([:safe])
+
+      case StoreNames.perform(kind, repo, schema, field, ids, params) do
+        {_files, []} -> :ok
+        {_files, failed} -> {:error, {:failed, failed}}
+      end
+    end
+  end
+
   defmodule Storehouse.Jobs.Release do
     @moduledoc false
     # Deletes the files a record let go of in a transaction once it has

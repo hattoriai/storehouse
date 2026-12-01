@@ -136,7 +136,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
 
       %Storehouse.File{
         key: key,
-        store: Storehouse.store_name(adapter) || blob.store,
+        store: Storehouse.store_name(adapter),
         url: adapter.url(key),
         name: blob.name,
         content_type: blob.content_type,
@@ -152,12 +152,16 @@ if Code.ensure_loaded?(Ecto.Schema) do
       }
     end
 
-    # The name a blob keeps of its store: a module, only when the list
-    # names it, so that a renamed module never leaves a blob's store unknown.
+    # The name a blob keeps of its store, or, for a store the list
+    # (`Storehouse.stores/0`) leaves out, its module's name, as before
+    # stores had names: `Storehouse.Ecto.backfill_store_names/4` gives it
+    # its name once the list has it.
     defp blob_store(store) do
-      Storehouse.store_name(store) ||
-        raise ArgumentError,
-              "#{inspect(store)} has no name: give it one in `config :storehouse, stores:`"
+      case Storehouse.store_name(store) do
+        nil when is_atom(store) -> inspect(store)
+        nil -> raise ArgumentError, "no store #{inspect(store)} in `config :storehouse, stores:`"
+        name -> name
+      end
     end
 
     @doc """

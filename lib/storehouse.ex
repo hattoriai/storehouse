@@ -129,9 +129,9 @@ defmodule Storehouse do
 
   @doc """
   The module of a store's name (`stores/0`): `{:ok, module}`, or `:error`
-  for a name the list does not have. A module's own name, as a library of
-  files kept it before stores had names (`"MyApp.Media"`), gives that
-  module when the list has it.
+  for a name the list does not have. A store module's own name, as a
+  library of files kept it before stores had names (`"MyApp.Media"`),
+  gives that module, listed or not.
   """
   @spec fetch_store(String.t() | atom()) :: {:ok, module()} | :error
   def fetch_store(name) when is_atom(name) and not is_nil(name), do: fetch_store(to_string(name))
@@ -144,7 +144,7 @@ defmodule Storehouse do
         {:ok, module}
 
       :error ->
-        Enum.find_value(stores, :error, &module_named(&1, name))
+        Enum.find_value(stores, fn entry -> module_named(entry, name) end) || store_module(name)
     end
   end
 
@@ -152,6 +152,19 @@ defmodule Storehouse do
 
   defp module_named({_name, module}, name),
     do: (inspect(module) == name or Atom.to_string(module) == name) && {:ok, module}
+
+  # A store module of this app by its name: never a new atom.
+  defp store_module(name) do
+    with {:ok, module} <- Storehouse.Job.module(name),
+         true <- Storehouse.Adapter in behaviours(module) do
+      {:ok, module}
+    else
+      _other -> :error
+    end
+  end
+
+  defp behaviours(module),
+    do: module.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
 
   @doc false
   # The store of a call: its `:store` (a name), its `:adapter` (a module),
@@ -1935,7 +1948,7 @@ defmodule Storehouse do
   key: to move to another provider, keep a second copy, or bring a
   production account's files into development.
 
-      Storehouse.copy("2026/10/0b6…-board.png", from: MyApp.OldMedia, to: MyApp.Media)
+      Storehouse.copy("2026/10/0b6…-board.png", from: :s3, to: :r2)
       #=> {:ok, :copied}
 
   A file the destination has already, the same size and, where both
@@ -1969,7 +1982,7 @@ defmodule Storehouse do
   already are skipped, so it can be run again: after an error, or to
   catch up with what was written since.
 
-      Storehouse.copy_prefix("accounts/42/", from: MyApp.Media, to: MyApp.DevMedia)
+      Storehouse.copy_prefix("accounts/42/", from: :media, to: :dev_media)
       #=> {:ok, %{copied: 1_204, skipped: 0, failed: []}}
 
   `""` copies every file. `mix storehouse.copy` runs it from the command

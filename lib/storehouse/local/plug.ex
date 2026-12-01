@@ -16,9 +16,10 @@ defmodule Storehouse.Local.Plug do
 
   ## Options
 
-    * `:store` - the local store whose files these are: a module of
-      `use Storehouse.Local` (see `Storehouse.Local`), with a root and a
-      prefix of its own. The default is `Storehouse.Local`.
+    * `:store` - the local store whose files these are: its name
+      (`Storehouse.stores/0`), or a module of `use Storehouse.Local` (see
+      `Storehouse.Local`), with a root and a prefix of its own. The
+      default is `Storehouse.Local`.
     * `:at` - the request path of the files. The default is the store's
       `:url_prefix`.
     * `:root` - the directory. The default is the configured `:root`.
@@ -92,6 +93,7 @@ defmodule Storehouse.Local.Plug do
   @impl Plug
   def call(%Plug.Conn{method: method} = conn, opts) when method in ["GET", "HEAD", "PUT"] do
     # The store's config, read at each request, as runtime.exs sets it.
+    opts = Keyword.update!(opts, :store, &Storehouse.store!/1)
     opts = Keyword.put(opts, :config, opts[:store].config())
     at = split(Keyword.get_lazy(opts, :at, fn -> Local.url_prefix(opts[:config]) end))
 

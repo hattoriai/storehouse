@@ -42,8 +42,9 @@ defmodule Storehouse.Copy do
     do: Storehouse.list(prefix, adapter: from, after: Keyword.get(opts, :after))
 
   defp stores!(opts) do
-    from = Keyword.fetch!(opts, :from)
-    to = Keyword.fetch!(opts, :to)
+    # By name (`Storehouse.stores/0`) or by module.
+    from = opts |> Keyword.fetch!(:from) |> Storehouse.store!()
+    to = opts |> Keyword.fetch!(:to) |> Storehouse.store!()
 
     if from == to,
       do: raise(ArgumentError, "a copy is from one store to another, got #{inspect(from)} twice")

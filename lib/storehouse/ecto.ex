@@ -43,6 +43,7 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
     import Ecto.Changeset
 
+    alias Storehouse.Ecto.StoreNames
     alias Storehouse.Jobs.Release
 
     require Ecto.Query
@@ -460,6 +461,102 @@ if Code.ensure_loaded?(Ecto.Changeset) do
               Keyword.put(later, :then, {__MODULE__, :save_analyzed, [repo, schema, id, field]})
             )
     end
+
+    @doc """
+    Writes the name of their store (`Storehouse.stores/0`) into the files
+    of `field` that have none (`Storehouse.File`'s `:store`): the files
+    kept before files had their store. Each gets its field's store
+    (`store:` of `Storehouse.Ecto.File`), or the default store's name.
+
+        Storehouse.Ecto.backfill_store_names(Repo, MyApp.User, :avatar)
+        #=> {:ok, %{records: 10_000, files: 0, jobs: 20, failed: []}}
+
+    With no field, `queryable` is a library of files (`Storehouse.Ecto.Blob`,
+    or a schema of `use Storehouse.Ecto.Blob.Schema`): its rows that keep
+    their store's module (`"MyApp.Media"`, as before stores had names) get
+    its name. A row as it was is read meanwhile, so it can run any time.
+
+        Storehouse.Ecto.backfill_store_names(Repo, Storehouse.Ecto.Blob)
+
+    The records are read a batch at a time, in the order of their primary
+    key, and each batch is a job of the app's runner (`Storehouse.Runner`);
+    with `now: true`, the batches are done here before it returns. Each
+    record is read again and locked before it is written, so that a file
+    put in it meanwhile is never lost, and only its field's column is
+    written, not its `updated_at`. It does only what is missing, so it can
+    be stopped and run again. `mix storehouse.backfill_store_names` runs it
+    from the command line.
+
+    ## Options
+
+      * `:store` - the name to give the files, in place of their field's.
+      * `:now` - do the batches here, not as jobs. The default is `false`.
+      * `:batch_size` - the records read at a time. The default is 500.
+      * `:after` - the primary key to start after.
+      * `:on_progress` - a function given, after each batch, the counts so
+        far and `:last`, the batch's last primary key.
+      * `:runner` - as for `analyze_later/5`.
+
+    Gives the counts: the `:records` read, the `:files` given their name
+    (with `now: true`), the `:jobs` given to the runner, and the records
+    that `:failed`, `{primary_key, reason}` (with `now: true`). A span,
+    `[:storehouse, :backfill_store_names]`.
+    """
+    @spec backfill_store_names(module(), Ecto.Queryable.t(), atom() | nil, keyword()) ::
+            {:ok, map()}
+    def backfill_store_names(repo, queryable, field \\ nil, opts \\ [])
+
+    def backfill_store_names(repo, queryable, opts, []) when is_list(opts),
+      do: StoreNames.run(:backfill_store_names, repo, queryable, nil, opts)
+
+    def backfill_store_names(repo, queryable, field, opts) when is_atom(field),
+      do: StoreNames.run(:backfill_store_names, repo, queryable, field, opts)
+
+    @doc """
+    Moves the files of `field` from one store to another, with the records
+    that have them: each file of the store `:from` is copied to `:to`
+    (`Storehouse.copy/2`), its record then says it is in `:to`, and the
+    old copy is deleted. A file with no store is taken to be in its
+    field's.
+
+        Storehouse.Ecto.move(Repo, MyApp.User, :avatar, from: :s3, to: :r2)
+
+    `queryable` picks the records, so a move can go a part at a time,
+    both stores in use meanwhile: each record reads its files from the
+    store it says.
+
+        query = from(u in MyApp.User, where: u.inserted_at < ^cutoff)
+        Storehouse.Ecto.move(Repo, query, :avatar, from: :s3, to: :r2)
+
+    With no field, `queryable` is a library of files
+    (`Storehouse.Ecto.Blob`, or a schema of the app's), and its rows of
+    `:from` move.
+
+    The records are read and given to the runner a batch at a time, as
+    `backfill_store_names/4` does, with the same options and counts, and
+    each record is moved as one: a record never says a store its file is
+    not in. A copy the destination has already, with the same checksum,
+    is not made again, so a move can be stopped and run again. A file
+    whose old copy fails to be deleted is left there, and found by
+    `Storehouse.Ecto.Orphans`. `mix storehouse.move` runs it from the
+    command line. A span, `[:storehouse, :move]`.
+
+    ## Options
+
+      * `:from` and `:to` - the stores' names (`Storehouse.stores/0`).
+        Both are required.
+      * `:keep` - `true` keeps the old copies. The default is `false`.
+      * `:now`, `:batch_size`, `:after`, `:on_progress` and `:runner` - as
+        for `backfill_store_names/4`.
+    """
+    @spec move(module(), Ecto.Queryable.t(), atom() | nil, keyword()) :: {:ok, map()}
+    def move(repo, queryable, field \\ nil, opts)
+
+    def move(repo, queryable, opts, []) when is_list(opts),
+      do: StoreNames.run(:move, repo, queryable, nil, opts)
+
+    def move(repo, queryable, field, opts) when is_atom(field),
+      do: StoreNames.run(:move, repo, queryable, field, opts)
 
     @doc """
     Runs analysis steps over the files of `field` in every record

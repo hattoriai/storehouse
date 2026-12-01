@@ -79,7 +79,8 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
     `:writer`), and:
 
       * `:mode` - `:direct`, `:stream` or `:server`, as above.
-      * `:adapter` - the store. The default is `Storehouse.adapter/0`;
+      * `:store` - the store, by name (`Storehouse.stores/0`), or `:adapter`,
+        by module. The default is `Storehouse.adapter/0`;
         give the same to `consume/3`.
       * `:cache` - `true` stores the files under the temporary prefix, until
         the record that has them is saved (`Storehouse.Ecto`).
@@ -100,6 +101,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       {own, upload} =
         Keyword.split(opts, [
           :mode,
+          :store,
           :adapter,
           :key,
           :owner,
@@ -110,7 +112,9 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
           :max_pixels
         ])
 
-      adapter = Keyword.get_lazy(own, :adapter, &Storehouse.adapter/0)
+      # The store, by name (`:store`) or module, given on as its module.
+      adapter = Storehouse.adapter(own)
+      own = own |> Keyword.delete(:store) |> Keyword.put(:adapter, adapter)
 
       case Keyword.get_lazy(own, :mode, fn -> default_mode(adapter) end) do
         :direct ->

@@ -259,7 +259,7 @@ variant are never orphans. Look at the list before `--delete`.
 stores" in the Stores guide): made permanent there, deleted from there.
 
 ```elixir
-field :invoice, Storehouse.Ecto.File, store: MyApp.PrivateFiles
+field :invoice, Storehouse.Ecto.File, store: :private
 ```
 
 `Storehouse.Ecto.store/2` says which store a field has.
