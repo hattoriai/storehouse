@@ -52,6 +52,16 @@ guide has the steps. Three things work differently:
   moves a part of the records at a time, both stores in use meanwhile.
 - Both read the records a batch at a time, each batch a job of the app's
   runner (or here, with `now: true`), and can be stopped and run again.
+- `mix storehouse.install` (and `mix igniter.install storehouse`), with
+  Igniter: the local disk in development and tests, a store in
+  production by its provider (`--store s3`, `r2`, `tigris`, `minio`,
+  `b2`, `spaces`, `gcs` or `local`) from environment variables, the plug
+  of the local disk's files in the endpoint, and with `--library` the
+  migration of a library of files. Igniter is an optional dependency.
+- `mix igniter.upgrade storehouse` makes the changes a version asks of an
+  app's code: to this one, it names the app's stores in
+  `config :storehouse, stores:` and prints the commands that write the
+  names into the files stored before.
 
 ## [0.5.0] - 2026-11-30
 

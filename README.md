@@ -70,6 +70,18 @@ Add Storehouse to the deps in `mix.exs`:
 On Elixir 1.17, add `{:jason, "~> 1.4"}` too. 1.18 and later have their
 own `JSON`.
 
+With [Igniter](https://hexdocs.pm/igniter), one command adds it and sets
+it up: the local disk in development and tests, the store of `--store`
+in production (`s3`, `r2`, `tigris`, `minio`, `b2`, `spaces`, `gcs`, or
+`local`), and the plug that serves the local disk's files.
+
+```sh
+mix igniter.install storehouse --store r2
+```
+
+`mix storehouse.install` does the same in an app that has Storehouse
+already. Without Igniter, the next section's steps do it by hand.
+
 ## Your first file
 
 Tell Storehouse where to keep files, and serve them from your endpoint:

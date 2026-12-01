@@ -3,6 +3,10 @@
 What changes for an app from one version to the next, and what to do.
 The [CHANGELOG](changelog.html) has everything that changed.
 
+With [Igniter](https://hexdocs.pm/igniter), `mix igniter.upgrade storehouse`
+updates Storehouse and makes the changes to the app's code each version
+asks for, as this guide says them, then prints what is left to run.
+
 ## From 0.5
 
 An app's code needs no change: an app that names no stores works as
@@ -45,7 +49,11 @@ key.
 
 ### Name the stores
 
-Give each store the app keeps files in a name:
+`mix igniter.upgrade storehouse` names the app's store modules (those of
+`use Storehouse.S3`, `use Storehouse.Local` and `use Storehouse.Mirror`)
+by their last part, and prints the commands of the next step for the
+app's fields of files. By hand, give each store the app keeps files in a
+name:
 
 ```elixir
 # config/config.exs
