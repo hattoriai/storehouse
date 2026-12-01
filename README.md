@@ -64,7 +64,7 @@ You need Elixir 1.17+. `Storehouse.Live` also needs Phoenix LiveView
 Add Storehouse to the deps in `mix.exs`:
 
 ```elixir
-{:storehouse, "~> 0.5"}
+{:storehouse, "~> 0.6"}
 ```
 
 On Elixir 1.17, add `{:jason, "~> 1.4"}` too. 1.18 and later have their
@@ -199,7 +199,7 @@ The Elixir libraries that keep an app's files, as their code describes
 them in November 2026. Capsule's column includes its companion packages,
 capsule_supplement and capsule_ecto. A correction is welcome as an issue.
 
-| | Storehouse 0.5 | [Waffle](https://hex.pm/packages/waffle) 2.1 | [Capsule](https://hex.pm/packages/capsule) 1.0 | [phx_media_library](https://hex.pm/packages/phx_media_library) 0.10 | [attached](https://hex.pm/packages/attached) 0.2 |
+| | Storehouse 0.6 | [Waffle](https://hex.pm/packages/waffle) 2.1 | [Capsule](https://hex.pm/packages/capsule) 1.0 | [phx_media_library](https://hex.pm/packages/phx_media_library) 0.10 | [attached](https://hex.pm/packages/attached) 0.2 |
 |---|---|---|---|---|---|
 | Type checked from the bytes | Yes | No | No | Yes | Partly |
 | Safe serving headers | Yes | No | No | Partly | No |
