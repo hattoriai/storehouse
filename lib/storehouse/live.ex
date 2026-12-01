@@ -92,7 +92,9 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
         check the files the browser sent.
       * `:types`, `:max_pixels` - with `:stream`, the checked types taken
         and the pixels at most, checked as the file comes. (With the other
-        modes, give `consume/3` its `:accept` and `:max_pixels`.)
+        modes, give `consume/3` its `:accept` and `:max_pixels`.) So are an
+        image's sides (`:min_width`, `:aspect_ratio`, …, as
+        `Storehouse.Check.describe/3` takes them).
       * `:expires_in` - with `:direct`, how long the browser has to start
         each upload, in seconds. The default is 600.
     """
@@ -110,6 +112,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
           :expires_in,
           :types,
           :max_pixels
+          | Storehouse.Check.dimension_options()
         ])
 
       # The store, by name (`:store`) or module, given on as its module.
@@ -129,7 +132,14 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
         :stream ->
           writer =
             own
-            |> Keyword.take([:adapter, :key, :owner, :room, :cache, :max_pixels])
+            |> Keyword.take([
+              :adapter,
+              :key,
+              :owner,
+              :room,
+              :cache,
+              :max_pixels | Storehouse.Check.dimension_options()
+            ])
             |> Keyword.put(:accept, own[:types])
 
           allow_upload(

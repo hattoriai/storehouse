@@ -37,6 +37,13 @@ guide has the steps. Three things work differently:
   `Storehouse.store_data_url/2` one sent as a base64 data URL, both
   checked by their bytes as `store/2` checks a file, with its options;
   past `:max_bytes`, refused before they are written or decoded.
+- An image's sides and shape are checked from its bytes, as its size
+  is: `:min_width`, `:min_height`, `:max_width`, `:max_height` and
+  `:aspect_ratio` (`{16, 9}` to 1%, `:square`, `:landscape`,
+  `:portrait`), in `store/2`, direct, streamed and tus uploads,
+  `Storehouse.Live` and `Storehouse.Ecto.put_file/4`, which says "is too
+  small" or "is not of the right shape" (`Storehouse.Check.dimensions/3`).
+  The client's error codes have `"too_small"` and `"wrong_aspect_ratio"`.
 - `config :storehouse, stores:` names the stores (`Storehouse.stores/0`,
   `Storehouse.fetch_store/1`). `store: :media` picks one in any call, an
   Ecto field, `Storehouse.Live.allow/3`, `Storehouse.Redirect` and
