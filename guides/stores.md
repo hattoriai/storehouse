@@ -118,9 +118,9 @@ A `Storehouse.File` has the name of the store it was stored in,
 and the others to another (the videos to one, the documents to another)
 knows where each one is: `Storehouse.store!(file.store)` is its module.
 
-A file records the store's name, not its module, as Active Storage and
-Shrine do: a module renamed, or another put in its place, changes the
-`stores:` list and not a single record. The same goes for a store moved
+A file records the store's name, not its module: a module renamed, or
+another put in its place, changes the `stores:` list and not a single
+record. The same goes for a store moved
 to another bucket: its config changes, and its name stays. A file of a
 store the list leaves out records none (`nil`): name every store an app
 keeps files in.
