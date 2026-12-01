@@ -37,7 +37,6 @@ guide has the steps. Three things work differently:
   `Storehouse.store_data_url/2` one sent as a base64 data URL, both
   checked by their bytes as `store/2` checks a file, with its options;
   past `:max_bytes`, refused before they are written or decoded.
-
 - `config :storehouse, stores:` names the stores (`Storehouse.stores/0`,
   `Storehouse.fetch_store/1`). `store: :media` picks one in any call, an
   Ecto field, `Storehouse.Live.allow/3`, `Storehouse.Redirect` and
