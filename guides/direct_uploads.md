@@ -139,7 +139,12 @@ header takes `if_none_match: false` in its config.
 Uploads presigned with a `:checksum` (see "The same file again" in the
 Stores guide) also send `x-amz-checksum-sha256` and
 `x-amz-sdk-checksum-algorithm`: add them to `AllowedHeaders`. A store with
-a `:cache_control` sends `cache-control` too. Parts of a multipart upload
+a `:cache_control` sends `cache-control` too, and one with
+`:server_side_encryption` or `:storage_class` the headers of each
+(`x-amz-server-side-encryption`,
+`x-amz-server-side-encryption-aws-kms-key-id`,
+`x-amz-server-side-encryption-bucket-key-enabled`,
+`x-amz-storage-class`). Parts of a multipart upload
 (`Storehouse.presign_multipart/4`) send `x-amz-checksum-sha256`; the app
 reads their ETags from the bucket, so the browser needs no
 `ExposeHeaders`.

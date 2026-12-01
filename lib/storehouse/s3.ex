@@ -56,6 +56,17 @@ defmodule Storehouse.S3 do
       so a file never changes: `"public, max-age=31536000, immutable"`.
       The default is none, the bucket's own. A call's `:cache_control`
       takes its place (`Storehouse.store/2`).
+    * `:server_side_encryption` - how the bucket encrypts each file it
+      keeps: `"AES256"` (keys of S3's), `"aws:kms"` (a key of AWS KMS)
+      or `"aws:kms:dsse"` (two layers, with KMS). The default is none
+      sent: the bucket's own default encryption.
+    * `:kms_key_id` - with `"aws:kms"`, the KMS key's ID or ARN. The
+      default is the bucket's, or AWS's own key for S3.
+    * `:bucket_key` - with `"aws:kms"`, `true` uses an S3 Bucket Key,
+      fewer calls to KMS for a bucket of many files.
+    * `:storage_class` - the storage class of each file it keeps:
+      `"STANDARD_IA"`, `"INTELLIGENT_TIERING"`, `"GLACIER_IR"`, … The
+      default is none sent: the bucket's, `STANDARD` on AWS.
     * `:if_none_match` - whether an upload straight to the bucket is
       signed with `If-None-Match: *`, so the bucket takes it only where no
       file is: its URL cannot replace a file once it was checked. The
@@ -86,6 +97,13 @@ defmodule Storehouse.S3 do
   `x-amz-checksum-sha256` too, and the bucket refuses bytes that do not
   have it: add it and `x-amz-sdk-checksum-algorithm` to `AllowedHeaders`.
   A store with a `:cache_control` signs it too: add `cache-control`.
+  So does a store with `:server_side_encryption` or `:storage_class`, for
+  every file written, from the app or the browser, copied or streamed:
+  add the headers its uploads send (`x-amz-server-side-encryption`,
+  `x-amz-server-side-encryption-aws-kms-key-id`,
+  `x-amz-server-side-encryption-bucket-key-enabled`,
+  `x-amz-storage-class`). A file is read back as any other: S3 decrypts
+  it, for credentials that may use the key.
   """
 
   @behaviour Storehouse.Adapter
@@ -200,6 +218,7 @@ defmodule Storehouse.S3 do
           {"content-length", Integer.to_string(size)}
         ] ++
           cache_header(c, meta) ++
+          storage_headers(c) ++
           if(meta[:checksum],
             do: [
               {"x-amz-sdk-checksum-algorithm", "SHA256"},
@@ -253,6 +272,7 @@ defmodule Storehouse.S3 do
         %{"content-type" => type, "content-disposition" => disposition(type)}
         |> Map.merge(checksum_headers(meta[:checksum]))
         |> Map.merge(Map.new(cache_header(c, meta)))
+        |> Map.merge(Map.new(storage_headers(c)))
         |> Map.merge(once_header(c))
 
       # A size known is signed: the bucket takes the file of that size only.
@@ -277,6 +297,33 @@ defmodule Storehouse.S3 do
       nil -> []
       value -> [{"cache-control", value}]
     end
+  end
+
+  # How the bucket keeps each file written: its encryption and its storage
+  # class, when the store says.
+  defp storage_headers(c) do
+    encryption(c[:server_side_encryption], c) ++
+      if(class = c[:storage_class], do: [{"x-amz-storage-class", class}], else: [])
+  end
+
+  defp encryption(nil, _c), do: []
+  defp encryption("AES256", _c), do: [{"x-amz-server-side-encryption", "AES256"}]
+
+  defp encryption(kms, c) when kms in ["aws:kms", "aws:kms:dsse"] do
+    [{"x-amz-server-side-encryption", kms}] ++
+      if(key = c[:kms_key_id],
+        do: [{"x-amz-server-side-encryption-aws-kms-key-id", key}],
+        else: []
+      ) ++
+      if(c[:bucket_key],
+        do: [{"x-amz-server-side-encryption-bucket-key-enabled", "true"}],
+        else: []
+      )
+  end
+
+  defp encryption(other, _c) do
+    raise ArgumentError,
+          "Storehouse.S3: server_side_encryption is \"AES256\", \"aws:kms\" or \"aws:kms:dsse\", got: #{inspect(other)}"
   end
 
   # Only where no file is: the URL never replaces the file it put there.
@@ -551,7 +598,9 @@ defmodule Storehouse.S3 do
       type = Map.get(meta, :content_type, "application/octet-stream")
 
       headers =
-        object_headers(type) ++ cache_header(c, meta) ++ [{"x-amz-checksum-algorithm", "SHA256"}]
+        object_headers(type) ++
+          cache_header(c, meta) ++
+          storage_headers(c) ++ [{"x-amz-checksum-algorithm", "SHA256"}]
 
       case request(c, :post, query(uri, %{"uploads" => ""}), headers, nil) do
         {:ok, 200, _headers, body} ->
@@ -781,6 +830,7 @@ defmodule Storehouse.S3 do
     headers =
       object_headers(stream.type) ++
         stream.cache ++
+        storage_headers(c) ++
         [
           {"x-amz-sdk-checksum-algorithm", "SHA256"},
           {"x-amz-checksum-sha256", Base.encode64(Signature.sha256(body))}
@@ -842,7 +892,8 @@ defmodule Storehouse.S3 do
     c = stream.config
 
     headers =
-      object_headers(stream.type) ++ stream.cache ++ [{"x-amz-checksum-algorithm", "SHA256"}]
+      object_headers(stream.type) ++
+        stream.cache ++ storage_headers(c) ++ [{"x-amz-checksum-algorithm", "SHA256"}]
 
     case request(c, :post, query(stream.uri, %{"uploads" => ""}), headers, nil) do
       {:ok, 200, _headers, body} ->
@@ -949,7 +1000,7 @@ defmodule Storehouse.S3 do
   defp copy_headers(from_c, from, c, source) do
     case c[:cache_control] do
       nil ->
-        {:ok, [{"x-amz-copy-source", source}]}
+        {:ok, [{"x-amz-copy-source", source} | storage_headers(c)]}
 
       cache_control ->
         with {:ok, %{content_type: type}} <- head(from_c, from) do
@@ -961,7 +1012,7 @@ defmodule Storehouse.S3 do
              {"x-amz-metadata-directive", "REPLACE"},
              {"x-amz-checksum-algorithm", "SHA256"},
              {"cache-control", cache_control}
-             | object_headers(type)
+             | object_headers(type) ++ storage_headers(c)
            ]}
         end
     end
