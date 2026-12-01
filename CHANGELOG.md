@@ -44,6 +44,10 @@ guide has the steps. Three things work differently:
   `Storehouse.Live` and `Storehouse.Ecto.put_file/4`, which says "is too
   small" or "is not of the right shape" (`Storehouse.Check.dimensions/3`).
   The client's error codes have `"too_small"` and `"wrong_aspect_ratio"`.
+- `Storehouse.S3`'s `:server_side_encryption` (`"AES256"`, `"aws:kms"`,
+  `"aws:kms:dsse"`), `:kms_key_id`, `:bucket_key` and `:storage_class`:
+  how the bucket keeps each file, sent with every file written, stored,
+  uploaded from the browser (signed), streamed, in parts or copied.
 - `config :storehouse, stores:` names the stores (`Storehouse.stores/0`,
   `Storehouse.fetch_store/1`). `store: :media` picks one in any call, an
   Ecto field, `Storehouse.Live.allow/3`, `Storehouse.Redirect` and

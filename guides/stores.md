@@ -68,6 +68,30 @@ A file's `url` is its public URL: of a public bucket, or of `public_url`.
 A private bucket serves its files at signed URLs (see
 [Private files](private_files.md)).
 
+### Encryption and storage class
+
+A store can say how its bucket keeps each file it writes, whichever way
+the file comes in (stored, uploaded from the browser, streamed, copied):
+encrypted with a key of AWS KMS, as compliance often asks, and in a
+cheaper storage class for files rarely read.
+
+```elixir
+config :storehouse, MyApp.Invoices,
+  bucket: "acme-invoices",
+  region: "eu-west-1",
+  server_side_encryption: "aws:kms",
+  kms_key_id: "arn:aws:kms:eu-west-1:123456789012:key/…",
+  bucket_key: true,
+  storage_class: "STANDARD_IA",
+  ...
+```
+
+`server_side_encryption` is `"AES256"` (S3's own keys), `"aws:kms"` or
+`"aws:kms:dsse"`. A file is read back as any other: S3 decrypts it for
+credentials allowed to use the key. Uploads from the browser send these
+headers too: add them to the bucket's CORS (see
+[Direct uploads](direct_uploads.md)).
+
 ## Several stores
 
 An app often keeps files in more than one place: a public bucket behind a
