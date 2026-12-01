@@ -207,7 +207,9 @@ defmodule Storehouse.ArchiveTest do
           Path.join(System.tmp_dir!(), "archive-test-#{System.unique_integer([:positive])}.tar")
 
         File.write!(path, tar)
-        {listing, 0} = System.cmd(tar_cmd, ["tf", path])
+        # tar prints a UTF-8 name as it is only in a UTF-8 locale: in
+        # another (a container's C), it escapes it, as \303\274.
+        {listing, 0} = System.cmd(tar_cmd, ["tf", path], env: utf8_locale())
         File.rm(path)
         assert long in String.split(listing, "\n")
       end
@@ -445,5 +447,12 @@ defmodule Storehouse.ArchiveTest do
       assert output =~ "No errors detected"
       File.rm!(path)
     end
+  end
+
+  defp utf8_locale do
+    current =
+      System.get_env("LC_ALL") || System.get_env("LC_CTYPE") || System.get_env("LANG") || ""
+
+    if current =~ ~r/utf-?8/i, do: [], else: [{"LC_ALL", "C.UTF-8"}]
   end
 end

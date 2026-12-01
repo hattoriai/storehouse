@@ -112,6 +112,16 @@ videos to one, the documents to another) knows where each one is. In JSON
 it is the module's name, `"MyApp.Media"`. The call (or the field) still
 names the store to use; `file.store` says where the file went.
 
+A file kept before Storehouse gave it has none (`nil`). To give the files
+in records theirs, run, when you choose:
+
+```sh
+mix storehouse.stores --repo MyApp.Repo --field MyApp.User:avatar --field MyApp.User:photos
+```
+
+or `Storehouse.Ecto.Stores.fill/3`: each file with none gets its field's
+store (`store:`), or the default.
+
 ## Moving to another store
 
 `Storehouse.copy/2` copies a file from one store to another, under the
@@ -128,6 +138,17 @@ or from the command line, with its progress:
 ```sh
 mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media
 ```
+
+A copy moves the files, not the records: they still say the files are in
+`MyApp.OldMedia`. Once the files are copied, give the records the new
+store, with the same fields and libraries:
+
+```sh
+mix storehouse.stores --repo MyApp.Repo --field MyApp.User:avatar --library MyApp.Photo \
+  --from MyApp.OldMedia --to MyApp.Media
+```
+
+or `Storehouse.Ecto.Stores.move/3`.
 
 A file the destination has already, of the same size and checksum, is
 skipped, so a copy can be stopped and run again, and copies only what is

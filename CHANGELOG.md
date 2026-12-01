@@ -15,6 +15,10 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   where each file is. In JSON and in a record's column it is the module's
   name, `"MyApp.Videos"`, as `Storehouse.Ecto.Blob` keeps it. A file kept
   before has none (`nil`), as has one whose module is gone.
+- `Storehouse.Ecto.Stores` and `mix storehouse.stores` set the store in
+  records' files: `fill/3` gives the files kept before theirs, and
+  `move/3` gives the files of one store another, after
+  `mix storehouse.copy`. Nothing runs them on its own.
 
 ## [0.5.0] - 2026-11-30
 
