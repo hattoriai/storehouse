@@ -93,7 +93,7 @@ defmodule Storehouse.Variants.Plug do
 
     if current.fingerprint == fingerprint do
       accept = conn |> get_req_header("accept") |> Enum.join(",")
-      adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+      adapter = Storehouse.adapter(opts)
       call_opts = Keyword.take(opts, [:presets, :renderer, :prefix, :timeout])
 
       # Tagged with the original's key: a purge of it forgets its variants.

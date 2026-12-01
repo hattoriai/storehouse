@@ -2,10 +2,10 @@ if Code.ensure_loaded?(Ecto.Query) do
   defmodule Storehouse.Ecto.Stores do
     @moduledoc """
     The store that records' files say they are in (`Storehouse.File`'s
-    `:store`), set in the records: for the files kept before Storehouse
-    gave it (`fill/3`), and after files moved to another store (`move/3`).
-    Nothing runs them on its own: the app runs them when it chooses, or
-    `mix storehouse.stores` does.
+    `:store`, a name of `Storehouse.stores/0`), set in the records: for
+    the files kept before files had their store (`fill/3`), and after
+    files moved to another store (`move/3`). Nothing runs them on its own:
+    the app runs them when it chooses, or `mix storehouse.stores` does.
 
         sources = [{MyApp.User, :avatar}, {MyApp.User, :photos}, MyApp.Photo]
 
@@ -13,8 +13,12 @@ if Code.ensure_loaded?(Ecto.Query) do
         Storehouse.Ecto.Stores.fill(MyApp.Repo, sources)
         #=> {:ok, %{records: 1_204, files: 1_377}}
 
-        # After `mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media`.
-        Storehouse.Ecto.Stores.move(MyApp.Repo, sources, from: MyApp.OldMedia, to: MyApp.Media)
+        # After `mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media`,
+        # whose stores are named "old_media" and "media".
+        Storehouse.Ecto.Stores.move(MyApp.Repo, sources, from: "old_media", to: "media")
+
+    A store's module renamed, or another put in its place, needs neither:
+    change `config :storehouse, stores:`, and the records' names stay.
 
     ## Sources
 
@@ -37,17 +41,21 @@ if Code.ensure_loaded?(Ecto.Query) do
     @type result :: {:ok, %{records: non_neg_integer(), files: non_neg_integer()}}
 
     @doc """
-    Gives the files with no store the store they are in: the field's
-    (its `store:`), or the default (`Storehouse.adapter/0`). A library's
-    rows have theirs already.
+    Gives the files with no store the name of the store they are in: the
+    field's (its `store:`), or the default store's. A library's rows that
+    keep their store's module (`"MyApp.Media"`, as before stores had
+    names) get its name.
 
-      * `:store` - the store to give them, in place of the field's.
+      * `:store` - the name to give them, in place of the field's.
       * `:batch_size` - records read at a time. The default is 1000.
+
+    A store the list (`Storehouse.stores/0`) leaves out has no name to
+    give: it raises `ArgumentError`.
     """
     @spec fill(module(), [source()], keyword()) :: result()
     def fill(repo, sources, opts \\ []) do
-      each(repo, sources, opts, fn schema, field ->
-        store = opts[:store] || field_store(schema, field)
+      each(repo, sources, Keyword.put(opts, :library, :fill), fn schema, field ->
+        store = if store = opts[:store], do: name!(store), else: field_store(schema, field)
 
         {fn
            %Storehouse.File{store: nil} -> true
@@ -57,17 +65,19 @@ if Code.ensure_loaded?(Ecto.Query) do
     end
 
     @doc """
-    Gives the files of one store another: after `Storehouse.copy_prefix/2`
-    (or `mix storehouse.copy`) copied them there. A file with no store is
-    taken to be in its field's.
+    Gives the files of one store the name of another: after
+    `Storehouse.copy_prefix/2` (or `mix storehouse.copy`) copied them
+    there. A file with no store is taken to be in its field's.
 
-      * `:from` and `:to` - the two stores, modules. Both are required.
+      * `:from` and `:to` - the two stores' names. `:to` must be one of
+        `Storehouse.stores/0`; `:from` may be a name the list no longer
+        has. Both are required.
       * `:batch_size` - records read at a time. The default is 1000.
     """
     @spec move(module(), [source()], keyword()) :: result()
     def move(repo, sources, opts) do
-      from = Keyword.fetch!(opts, :from)
-      to = Keyword.fetch!(opts, :to)
+      from = opts |> Keyword.fetch!(:from) |> to_string()
+      to = opts |> Keyword.fetch!(:to) |> name!()
 
       each(repo, sources, Keyword.put(opts, :library, {from, to}), fn schema, field ->
         default = field_store(schema, field)
@@ -104,20 +114,28 @@ if Code.ensure_loaded?(Ecto.Query) do
       end)
     end
 
-    # A library's rows: one UPDATE, and only when files moved.
+    # A library's rows: an UPDATE of each store's.
     defp source(schema, repo, _batch, opts, _rule) when is_atom(schema) do
-      case opts[:library] do
-        nil ->
-          {:ok, %{records: 0, files: 0}}
+      rows =
+        case opts[:library] do
+          :fill ->
+            # The rows that keep their store's module, as before names.
+            for {name, module} <- Storehouse.stores(), reduce: 0 do
+              rows ->
+                old = [inspect(module), Atom.to_string(module)]
 
-        {from, to} ->
-          {rows, _} =
-            repo.update_all(from(b in schema, where: b.store == ^inspect(from)),
-              set: [store: inspect(to)]
-            )
+                {n, _} =
+                  repo.update_all(from(b in schema, where: b.store in ^old), set: [store: name])
 
-          {:ok, %{records: rows, files: rows}}
-      end
+                rows + n
+            end
+
+          {from, to} ->
+            {n, _} = repo.update_all(from(b in schema, where: b.store == ^from), set: [store: to])
+            n
+        end
+
+      {:ok, %{records: rows, files: rows}}
     end
 
     # The record read again, locked, and its files changed in it.
@@ -152,7 +170,14 @@ if Code.ensure_loaded?(Ecto.Query) do
     defp changed(_none, _match?, _store), do: {nil, 0}
 
     defp field_store(schema, field),
-      do: Storehouse.Ecto.store(schema, field) || Storehouse.adapter()
+      do: name!(Storehouse.Ecto.store(schema, field) || Storehouse.adapter())
+
+    defp name!(store) do
+      Storehouse.store_name(store) ||
+        raise ArgumentError,
+              "#{inspect(store)} is not a store of `config :storehouse, stores:` " <>
+                "(#{Storehouse.stores() |> Map.keys() |> Enum.sort() |> Enum.join(", ")})"
+    end
 
     defp ids(query, repo, primary, batch) do
       nil

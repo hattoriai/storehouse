@@ -56,8 +56,9 @@ if Code.ensure_loaded?(Ecto.Schema) do
     ## Options
 
       * `:owner` - whose file it is: the same as `Storehouse.store/2`'s.
-      * `:store` - the store it is kept in, a module. The default is
-        `Storehouse.adapter/0`.
+      * `:store` - the store it is kept in: its name (`Storehouse.stores/0`),
+        or its module, which the list must name. The default is the file's
+        own (`file.store`), or the default store.
       * `:schema` - the blob schema. The default is this module.
       * `:attrs` - more fields of the app's schema: `%{alt_text: "…"}`.
     """
@@ -66,7 +67,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
     def insert(repo, %Storehouse.File{} = file, opts \\ []) do
       schema = Keyword.get(opts, :schema, __MODULE__)
       owner = opts[:owner] && to_string(opts[:owner])
-      store = Keyword.get_lazy(opts, :store, &Storehouse.adapter/0)
+      store = blob_store(opts[:store] || file.store || Storehouse.adapter())
       source = schema.__schema__(:source)
 
       changeset =
@@ -76,7 +77,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
           Map.merge(
             %{
               key: file.key,
-              store: inspect(store),
+              store: store,
               owner: owner,
               name: file.name,
               content_type: file.content_type,
@@ -131,15 +132,11 @@ if Code.ensure_loaded?(Ecto.Schema) do
     """
     @spec to_file(struct()) :: Storehouse.File.t()
     def to_file(%{key: key} = blob) do
-      adapter =
-        case Storehouse.Job.module(blob.store || inspect(Storehouse.adapter())) do
-          {:ok, module} -> module
-          _unknown -> Storehouse.adapter()
-        end
+      adapter = Storehouse.store!(blob.store || "default")
 
       %Storehouse.File{
         key: key,
-        store: adapter,
+        store: Storehouse.store_name(adapter) || blob.store,
         url: adapter.url(key),
         name: blob.name,
         content_type: blob.content_type,
@@ -153,6 +150,14 @@ if Code.ensure_loaded?(Ecto.Schema) do
             {step, Storehouse.Analysis.from_map(map)}
           end)
       }
+    end
+
+    # The name a blob keeps of its store: a module, only when the list
+    # names it, so that a renamed module never leaves a blob's store unknown.
+    defp blob_store(store) do
+      Storehouse.store_name(store) ||
+        raise ArgumentError,
+              "#{inspect(store)} has no name: give it one in `config :storehouse, stores:`"
     end
 
     @doc """

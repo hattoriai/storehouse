@@ -84,15 +84,19 @@ defmodule MyApp.Scratch, do: use Storehouse.Local
 config :storehouse, MyApp.PrivateFiles, bucket: "acme-private", region: "eu-west-1", ...
 config :storehouse, MyApp.Media, bucket: "acme-media", endpoint: "https://….r2.cloudflarestorage.com", ...
 config :storehouse, MyApp.Scratch, root: "/var/lib/my_app/scratch", url_prefix: "/scratch", secret: ...
+
+# config/config.exs: each store's name
+config :storehouse, stores: [private: MyApp.PrivateFiles, media: MyApp.Media, scratch: MyApp.Scratch]
 ```
 
-Give a store as `adapter:` to any call (`store/2`, `presign_upload/4`,
+Give a store by name as `store:` (or by module as `adapter:`) to any call (`store/2`, `presign_upload/4`,
 `verify_upload/2`, `signed_url/2`, `read/2`, `delete/2`, …,
 `Storehouse.Live.allow/3`, `Storehouse.Redirect`), or to an Ecto field,
 whose files are then made permanent, deleted and analyzed there:
 
 ```elixir
-field :invoice, Storehouse.Ecto.File, store: MyApp.PrivateFiles
+Storehouse.store(path, store: :private)
+field :invoice, Storehouse.Ecto.File, store: :private
 ```
 
 A second local store is served by a plug of its own:
@@ -106,21 +110,35 @@ read from `config :storehouse, Storehouse.S3` (or `Storehouse.Local`), as
 before. With `use Storehouse.S3, otp_app: :my_app`, a store's config is
 `config :my_app, MyApp.PrivateFiles, …`.
 
-A `Storehouse.File` has the store it was stored in, `file.store`: an app
-whose files of one kind go to one store and the others to another (the
-videos to one, the documents to another) knows where each one is. In JSON
-it is the module's name, `"MyApp.Media"`. The call (or the field) still
-names the store to use; `file.store` says where the file went.
+### A file's store
 
-A file kept before Storehouse gave it has none (`nil`). To give the files
-in records theirs, run, when you choose:
+A `Storehouse.File` has the name of the store it was stored in,
+`file.store`: `"private"`, or `"default"` for the default store
+(`Storehouse.stores/0`). An app whose files of one kind go to one store
+and the others to another (the videos to one, the documents to another)
+knows where each one is: `Storehouse.store!(file.store)` is its module.
+
+A file records the store's name, not its module, as Active Storage and
+Shrine do: a module renamed, or another put in its place, changes the
+`stores:` list and not a single record. The same goes for a store moved
+to another bucket: its config changes, and its name stays. A file of a
+store the list leaves out records none (`nil`): name every store an app
+keeps files in.
+
+A name the list no longer has stays in the records as it is: a library's
+blob of it raises when it is used, and never goes to another store.
+
+A file kept before files had their store has none (`nil`). To give the
+files in records theirs, run, when you choose:
 
 ```sh
-mix storehouse.stores --repo MyApp.Repo --field MyApp.User:avatar --field MyApp.User:photos
+mix storehouse.stores --repo MyApp.Repo --field MyApp.User:avatar --field MyApp.User:photos \
+  --library MyApp.Photo
 ```
 
 or `Storehouse.Ecto.Stores.fill/3`: each file with none gets its field's
-store (`store:`), or the default.
+store (`store:`), or the default, and a library's rows that keep their
+store's module (`"MyApp.Media"`, as before stores had names) its name.
 
 ## Moving to another store
 
@@ -140,12 +158,12 @@ mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media
 ```
 
 A copy moves the files, not the records: they still say the files are in
-`MyApp.OldMedia`. Once the files are copied, give the records the new
-store, with the same fields and libraries:
+`old_media`. Once the files are copied, give the records the new store's
+name, with the same fields and libraries:
 
 ```sh
 mix storehouse.stores --repo MyApp.Repo --field MyApp.User:avatar --library MyApp.Photo \
-  --from MyApp.OldMedia --to MyApp.Media
+  --from old_media --to media
 ```
 
 or `Storehouse.Ecto.Stores.move/3`.

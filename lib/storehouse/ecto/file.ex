@@ -25,13 +25,14 @@ if Code.ensure_loaded?(Ecto.Type) do
 
     ## A store of the field's own
 
-    `store:` names the store the field's files are kept in (a module of
-    `use Storehouse.S3` or `use Storehouse.Local`): `Storehouse.Ecto` makes
+    `store:` names the store the field's files are kept in: a name of
+    `config :storehouse, stores:` (`Storehouse.stores/0`), or a module of
+    `use Storehouse.S3` or `use Storehouse.Local`. `Storehouse.Ecto` makes
     them permanent there, deletes them from there, and analyzes them from
     there. The default is `Storehouse.adapter/0`.
 
-        field :invoice, Storehouse.Ecto.File, store: MyApp.PrivateFiles
-        field :scans, {:array, Storehouse.Ecto.File}, store: MyApp.PrivateFiles, default: []
+        field :invoice, Storehouse.Ecto.File, store: :private
+        field :scans, {:array, Storehouse.Ecto.File}, store: :private, default: []
     """
 
     use Ecto.ParameterizedType
@@ -41,8 +42,8 @@ if Code.ensure_loaded?(Ecto.Type) do
     @impl true
     def init(opts), do: %{store: Keyword.get(opts, :store)}
 
-    @doc "The store of a field's files, as `init/1` keeps it: a module, or `nil`."
-    @spec store(map()) :: module() | nil
+    @doc "The store of a field's files, as `init/1` keeps it: a name, a module, or `nil`."
+    @spec store(map()) :: atom() | String.t() | nil
     def store(%{store: store}), do: store
     def store(_params), do: nil
 
@@ -63,10 +64,7 @@ if Code.ensure_loaded?(Ecto.Type) do
     def dump(nil, _dumper, _params), do: {:ok, nil}
 
     def dump(%Storehouse.File{} = file, _dumper, _params) do
-      map =
-        file
-        |> Map.take(@fields)
-        |> Map.new(fn {k, v} -> {Atom.to_string(k), Storehouse.File.json_value(k, v)} end)
+      map = file |> Map.take(@fields) |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
 
       analysis =
         Map.new(file.analysis || %{}, fn {step, a} -> {step, Storehouse.Analysis.to_map(a)} end)
@@ -115,7 +113,7 @@ if Code.ensure_loaded?(Ecto.Type) do
             struct!(Storehouse.File, %{
               fields
               | name: fields.name || Path.basename(fields.key),
-                store: Storehouse.File.store_of(fields.store),
+                store: if(is_binary(fields.store), do: fields.store),
                 metadata: if(is_map(fields.metadata), do: fields.metadata, else: %{})
             })
             |> Map.put(:analysis, analysis(Map.get(map, "analysis")))},

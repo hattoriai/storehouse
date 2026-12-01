@@ -1,9 +1,10 @@
 defmodule Mix.Tasks.Storehouse.Stores do
   @shortdoc "Sets the store that records' files say they are in"
   @moduledoc """
-  Sets the store in records' files (`Storehouse.Ecto.Stores`): with no
-  `--from`, gives the files with no store the store of their field; with
-  `--from` and `--to`, gives the files of one store the other, after
+  Sets the store's name in records' files (`Storehouse.Ecto.Stores`):
+  with no `--from`, gives the files with no store the store of their
+  field, and a library's rows that keep their store's module its name;
+  with `--from` and `--to`, gives the files of one store the other, after
   `mix storehouse.copy` copied them there.
 
       mix storehouse.stores --repo MyApp.Repo \\
@@ -11,7 +12,7 @@ defmodule Mix.Tasks.Storehouse.Stores do
 
       mix storehouse.stores --repo MyApp.Repo \\
         --field MyApp.User:avatar --library MyApp.Photo \\
-        --from MyApp.OldMedia --to MyApp.Media
+        --from old_media --to media
 
   ## Options
 
@@ -19,12 +20,11 @@ defmodule Mix.Tasks.Storehouse.Stores do
     * `--field` - a schema's field of files, as `Schema:field`; once for
       each.
     * `--library` - a library of files (`Storehouse.Ecto.Blob`, or a schema
-      of the app's); once for each. Only for `--from` and `--to`: a
-      library's rows have their store.
-    * `--store` - with no `--from`: the store to give the files, in place
-      of their field's.
-    * `--from`, `--to` - the store the files were in, and the one they are
-      in now.
+      of the app's); once for each.
+    * `--store` - with no `--from`: the name of the store to give the
+      files, in place of their field's.
+    * `--from`, `--to` - the names of the store the files were in, and of
+      the one they are in now (`config :storehouse, stores:`).
   """
 
   use Mix.Task
@@ -72,16 +72,10 @@ defmodule Mix.Tasks.Storehouse.Stores do
   defp set(repo, sources, opts) do
     case {opts[:from], opts[:to]} do
       {nil, nil} ->
-        store =
-          if name = opts[:store], do: [store: module!(name, "--store MyApp.Files")], else: []
-
-        Stores.fill(repo, sources, store)
+        Stores.fill(repo, sources, Keyword.take(opts, [:store]))
 
       {from, to} when is_binary(from) and is_binary(to) ->
-        Stores.move(repo, sources,
-          from: module!(from, "--from MyApp.OldMedia"),
-          to: module!(to, "--to MyApp.Media")
-        )
+        Stores.move(repo, sources, from: from, to: to)
 
       _one ->
         Mix.raise("Give both --from and --to, or neither")

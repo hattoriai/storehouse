@@ -83,6 +83,110 @@ defmodule Storehouse do
   def adapter, do: Application.get_env(:storehouse, :adapter, Storehouse.Local)
 
   @doc """
+  The stores by name: `config :storehouse, stores:`, and the default
+  store (`adapter/0`) as `"default"` unless the list names it.
+
+      config :storehouse, stores: [videos: MyApp.Bunny, files: MyApp.S3]
+
+  A file records the name of the store it went to (`Storehouse.File`'s
+  `:store`), not its module: a module renamed, or another put in its
+  place, changes this list and not the records. A store left out of the
+  list is used as before, and its files record no store.
+  """
+  @spec stores() :: %{String.t() => module()}
+  def stores do
+    listed =
+      Map.new(Application.get_env(:storehouse, :stores, []), fn {name, module} ->
+        {to_string(name), module}
+      end)
+
+    default = adapter()
+
+    if default in Map.values(listed) or Map.has_key?(listed, "default"),
+      do: listed,
+      else: Map.put(listed, "default", default)
+  end
+
+  @doc """
+  The name of a store (`stores/0`), or `nil` for a module the list leaves
+  out. A name gives itself back, when it is one.
+  """
+  @spec store_name(module() | String.t() | atom()) :: String.t() | nil
+  def store_name(store) do
+    stores = stores()
+
+    cond do
+      Map.has_key?(stores, to_string(store)) ->
+        to_string(store)
+
+      is_atom(store) ->
+        Enum.find_value(stores, fn {name, module} -> module == store && name end)
+
+      true ->
+        nil
+    end
+  end
+
+  @doc """
+  The module of a store's name (`stores/0`): `{:ok, module}`, or `:error`
+  for a name the list does not have. A module's own name, as a library of
+  files kept it before stores had names (`"MyApp.Media"`), gives that
+  module when the list has it.
+  """
+  @spec fetch_store(String.t() | atom()) :: {:ok, module()} | :error
+  def fetch_store(name) when is_atom(name) and not is_nil(name), do: fetch_store(to_string(name))
+
+  def fetch_store(name) when is_binary(name) do
+    stores = stores()
+
+    case Map.fetch(stores, name) do
+      {:ok, module} ->
+        {:ok, module}
+
+      :error ->
+        Enum.find_value(stores, :error, &module_named(&1, name))
+    end
+  end
+
+  def fetch_store(_name), do: :error
+
+  defp module_named({_name, module}, name),
+    do: (inspect(module) == name or Atom.to_string(module) == name) && {:ok, module}
+
+  @doc false
+  # The store of a call: its `:store` (a name), its `:adapter` (a module),
+  # or the default.
+  @spec adapter(keyword()) :: module()
+  def adapter(opts) do
+    case Keyword.fetch(opts, :store) do
+      {:ok, name} when not is_nil(name) -> store!(name)
+      _none -> Keyword.get_lazy(opts, :adapter, &adapter/0)
+    end
+  end
+
+  @doc false
+  # The module of a store, given by name or as a module.
+  @spec store!(String.t() | atom()) :: module()
+  def store!(store) do
+    case fetch_store(store) do
+      {:ok, module} ->
+        module
+
+      :error when is_atom(store) ->
+        if Code.ensure_loaded?(store), do: store, else: unknown_store!(store)
+
+      :error ->
+        unknown_store!(store)
+    end
+  end
+
+  defp unknown_store!(store) do
+    raise ArgumentError,
+          "no store #{inspect(store)}: give it a name in `config :storehouse, stores:` " <>
+            "(#{stores() |> Map.keys() |> Enum.sort() |> Enum.map_join(", ", &inspect/1)})"
+  end
+
+  @doc """
   Checks the file at `path` and stores it under a new key, through the
   adapter. The file at `path` is left where it is.
 
@@ -144,7 +248,7 @@ defmodule Storehouse do
           {:ok, Storehouse.File.t()} | {:existing, Storehouse.File.t()} | {:error, term()}
   def store(path, opts \\ []) when is_binary(path) do
     name = clean_name(Keyword.get_lazy(opts, :name, fn -> Path.basename(path) end))
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with {:ok, file} <-
            span(:store, %{name: name, adapter: adapter}, fn ->
@@ -179,7 +283,7 @@ defmodule Storehouse do
          {:ok, url} <- put(adapter, key, path, meta) do
       file = %Storehouse.File{
         key: key,
-        store: adapter,
+        store: store_name(adapter),
         url: url,
         name: name,
         content_type: description.content_type,
@@ -410,7 +514,7 @@ defmodule Storehouse do
   def preview_url(%Storehouse.File{} = file, opts \\ []) do
     case Storehouse.File.analyzed(file, "preview") do
       %{"key" => key} when is_binary(key) ->
-        Keyword.get_lazy(opts, :adapter, &adapter/0).url(key)
+        adapter(opts).url(key)
 
       _none ->
         nil
@@ -530,7 +634,7 @@ defmodule Storehouse do
   @spec promote(Storehouse.File.t(), keyword()) :: {:ok, Storehouse.File.t()} | {:error, term()}
   def promote(%Storehouse.File{key: key} = file, opts \\ []) do
     if cached?(key) do
-      adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+      adapter = adapter(opts)
       span(:promote, %{key: key, adapter: adapter}, fn -> do_promote(file, adapter, opts) end)
     else
       {:ok, file}
@@ -543,7 +647,7 @@ defmodule Storehouse do
     with :ok <- supported(adapter, :copy, 2),
          :ok <- copy_once(adapter, from, to) do
       unless opts[:keep_cached], do: forget(from, adapter, opts)
-      {:ok, %{file | key: to, store: adapter, url: adapter.url(to)}}
+      {:ok, %{file | key: to, store: store_name(adapter), url: adapter.url(to)}}
     end
   end
 
@@ -659,7 +763,7 @@ defmodule Storehouse do
     unless bytes || match?(max when is_integer(max) and max > 0, opts[:max_bytes]),
       do: raise(ArgumentError, "an upload of unknown size (bytes nil) needs :max_bytes")
 
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     type = Check.claimed(claim)
     name = clean_name(name)
     meta = %{name: name, content_type: type, bytes: bytes, adapter: adapter}
@@ -734,7 +838,7 @@ defmodule Storehouse do
           | {:existing, Storehouse.File.t()}
           | {:error, term()}
   def presign_multipart(name, claim, bytes, opts \\ []) when is_integer(bytes) and bytes >= 0 do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     type = Check.claimed(claim)
     name = clean_name(name)
     meta = %{name: name, content_type: type, bytes: bytes, adapter: adapter}
@@ -807,7 +911,7 @@ defmodule Storehouse do
         ) ::
           {:ok, [map()]} | {:error, term()}
   def presign_parts(key, upload_id, parts, opts \\ []) when is_list(parts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with :ok <- supported(adapter, :multipart_sign, 4),
          true <- valid_key?(key) || {:error, :invalid_key},
@@ -878,7 +982,7 @@ defmodule Storehouse do
           {:ok, [%{number: pos_integer(), bytes: non_neg_integer(), checksum: String.t() | nil}]}
           | {:error, term()}
   def multipart_parts(key, upload_id, opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with :ok <- supported(adapter, :multipart_parts, 2),
          true <- valid_key?(key) || {:error, :invalid_key},
@@ -906,7 +1010,7 @@ defmodule Storehouse do
   @spec complete_multipart(String.t(), String.t(), non_neg_integer(), keyword()) ::
           {:ok, Storehouse.File.t()} | {:existing, Storehouse.File.t()} | {:error, term()}
   def complete_multipart(key, upload_id, bytes, opts \\ []) when is_integer(bytes) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     span(:complete_multipart, %{key: key, adapter: adapter}, fn ->
       with :ok <- supported(adapter, :multipart_complete, 3),
@@ -954,7 +1058,7 @@ defmodule Storehouse do
   @doc "Gives up an upload (`presign_multipart/4`): its parts are deleted from the store."
   @spec abort_multipart(String.t(), String.t(), keyword()) :: :ok | {:error, term()}
   def abort_multipart(key, upload_id, opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with :ok <- supported(adapter, :multipart_abort, 2),
          true <- valid_key?(key) || {:error, :invalid_key},
@@ -989,7 +1093,7 @@ defmodule Storehouse do
   @spec verify_upload(Storehouse.Adapter.key(), keyword()) ::
           {:ok, Storehouse.File.t()} | {:existing, Storehouse.File.t()} | {:error, term()}
   def verify_upload(key, opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with {:ok, file} <-
            span(:verify_upload, %{key: key, adapter: adapter}, fn ->
@@ -1016,7 +1120,7 @@ defmodule Storehouse do
            checked(Check.describe_head(head, size, signed, opts), signed, opts, adapter, key) do
       file = %Storehouse.File{
         key: key,
-        store: adapter,
+        store: store_name(adapter),
         url: adapter.url(key),
         name: clean_name(Keyword.get(opts, :name, Path.basename(key))),
         content_type: signed,
@@ -1046,7 +1150,7 @@ defmodule Storehouse do
 
   @doc false
   def inspect_upload(key, opts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     head =
       if supported(adapter, :read_head, 2) == :ok,
@@ -1127,7 +1231,7 @@ defmodule Storehouse do
   def signed_url(%Storehouse.File{key: key}, opts), do: signed_url(key, opts)
 
   def signed_url(key, opts) when is_binary(key) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with :ok <- supported(adapter, :signed_url, 2),
          true <- valid_key?(key) || {:error, :invalid_key},
@@ -1175,7 +1279,7 @@ defmodule Storehouse do
   def head(%Storehouse.File{key: key}, opts), do: head(key, opts)
 
   def head(key, opts) when is_binary(key) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     span(:head, %{key: key, adapter: adapter}, fn -> do_head(adapter, key) end)
   end
 
@@ -1210,7 +1314,7 @@ defmodule Storehouse do
   def read(%Storehouse.File{key: key}, opts), do: read(key, opts)
 
   def read(key, opts) when is_binary(key) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     span(:read, %{key: key, adapter: adapter}, fn -> do_read(adapter, key, opts) end)
   end
@@ -1254,7 +1358,7 @@ defmodule Storehouse do
   def stream(%Storehouse.File{key: key}, opts), do: stream(key, opts)
 
   def stream(key, opts) when is_binary(key) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     chunk = Keyword.get(opts, :chunk_bytes, 4 * 1_048_576)
 
     unless is_integer(chunk) and chunk > 0,
@@ -1293,7 +1397,7 @@ defmodule Storehouse do
   def download(%Storehouse.File{key: key}, path, opts), do: download(key, path, opts)
 
   def download(key, path, opts) when is_binary(key) and is_binary(path) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     span(:download, %{key: key, adapter: adapter}, fn ->
       with {:ok, stream} <- stream(key, Keyword.put(opts, :adapter, adapter)) do
@@ -1327,7 +1431,7 @@ defmodule Storehouse do
   @spec analyze(Storehouse.File.t(), [Storehouse.Analyzer.step()], keyword()) ::
           {:ok, Storehouse.File.t()} | {:error, term()}
   def analyze(%Storehouse.File{} = file, steps, opts \\ []) when is_list(steps) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     analyzed(file, steps, Keyword.put(opts, :adapter, adapter))
   end
 
@@ -1357,7 +1461,7 @@ defmodule Storehouse do
   def analyze_later(%Storehouse.File{} = file, steps, opts) when is_list(steps) do
     {module, function, args} = Keyword.fetch!(opts, :then)
     true = is_atom(module) and is_atom(function) and is_list(args)
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     later =
       opts |> Keyword.take([:then, :force, :max_bytes, :notify]) |> Keyword.put(:adapter, adapter)
@@ -1426,7 +1530,7 @@ defmodule Storehouse do
   def fetch(url, opts) when is_binary(url) do
     # The address, without its query: it may carry a token.
     address = url |> URI.parse() |> Map.put(:query, nil) |> URI.to_string()
-    meta = %{url: address, adapter: Keyword.get_lazy(opts, :adapter, &adapter/0)}
+    meta = %{url: address, adapter: adapter(opts)}
     span(:fetch, meta, fn -> do_fetch(url, opts) end)
   end
 
@@ -1457,7 +1561,7 @@ defmodule Storehouse do
   end
 
   defp streams?(opts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     supports?(adapter, :stream_open, 2) and Keyword.get(opts, :analyze, []) == [] and
       is_nil(opts[:preview])
@@ -1616,7 +1720,7 @@ defmodule Storehouse do
          {:ok, url} <- adapter.stream_close(open.stream) do
       file = %Storehouse.File{
         key: open.key,
-        store: adapter,
+        store: store_name(adapter),
         url: url,
         name: name,
         content_type: open.described.content_type,
@@ -1765,7 +1869,7 @@ defmodule Storehouse do
   """
   @spec delete(Storehouse.Adapter.key(), keyword()) :: :ok | {:error, term()}
   def delete(key, opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     with :ok <- span(:delete, %{key: key, adapter: adapter}, fn -> adapter.delete(key) end) do
       Storehouse.Variants.delete(key, adapter: adapter)
@@ -1804,7 +1908,7 @@ defmodule Storehouse do
   """
   @spec list(String.t(), keyword()) :: {:ok, Enumerable.t()} | {:error, term()}
   def list(prefix, opts \\ []) when is_binary(prefix) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     start = Keyword.get(opts, :after)
 
     with true <- (prefix == "" or valid_prefix?(prefix)) || {:error, :invalid_prefix},
@@ -1904,7 +2008,7 @@ defmodule Storehouse do
   """
   @spec delete_prefix(String.t(), keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
   def delete_prefix(prefix, opts \\ []) when is_binary(prefix) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
 
     result =
       span(:delete_prefix, %{prefix: prefix, adapter: adapter}, fn ->
@@ -1987,7 +2091,7 @@ defmodule Storehouse do
   end
 
   defp later_delete(target, opts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &adapter/0)
+    adapter = adapter(opts)
     target |> Jobs.Delete.job(adapter) |> Storehouse.Runner.enqueue(opts)
   end
 
@@ -2062,7 +2166,7 @@ defmodule Storehouse do
 
   @doc "Returns the URL of the file with `key`, through the adapter (`:adapter`, or `adapter/0`)."
   @spec url(Storehouse.Adapter.key(), keyword()) :: String.t()
-  def url(key, opts \\ []), do: Keyword.get_lazy(opts, :adapter, &adapter/0).url(key)
+  def url(key, opts \\ []), do: adapter(opts).url(key)
 
   @doc """
   Returns a new key for a file: `yyyy/mm/<uuid>-<safe name><extension>`,

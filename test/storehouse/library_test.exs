@@ -42,7 +42,7 @@ defmodule Storehouse.LibraryTest do
     test "a file into the library, with what Storehouse knows of it", %{stored: file, blob: blob} do
       assert %Blob{
                key: key,
-               store: "Storehouse.Local",
+               store: "default",
                owner: "sites/7",
                name: "harbour.jpg",
                content_type: "image/jpeg",

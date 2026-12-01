@@ -7,14 +7,28 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+A stored file says which store it is in, by the store's name.
+
+To upgrade from 0.5: name the app's stores, `config :storehouse, stores:
+[media: MyApp.Media, ...]`, and run `mix storehouse.stores` once with the
+app's fields and libraries of files. One thing works differently:
+
+- A library of files (`Storehouse.Ecto.Blob`) keeps its store's name,
+  `"media"`, where it kept the module's, `"MyApp.Media"`. A row as it was
+  is still read; `mix storehouse.stores --library MyApp.Photo` gives it
+  the name. A blob whose store the list does not have raises when it is
+  used, where it used the default store.
+
 ### Added
 
-- A stored file has its store, `Storehouse.File`'s `:store`: the module
-  it was stored with (`Storehouse.adapter/0` when none was given). An app
-  with more than one store (videos in one, other files in another) knows
-  where each file is. In JSON and in a record's column it is the module's
-  name, `"MyApp.Videos"`, as `Storehouse.Ecto.Blob` keeps it. A file kept
-  before has none (`nil`), as has one whose module is gone.
+- `config :storehouse, stores:` names the stores (`Storehouse.stores/0`),
+  and `store: :media` picks one in any call, and in an Ecto field. The
+  default store is `"default"`.
+- A stored file has its store's name, `Storehouse.File`'s `:store`, in
+  its JSON and in a record's column too: an app with more than one store
+  (videos in one, other files in another) knows where each file is. A
+  module renamed changes the list, not the records. A file kept before,
+  or of a store the list leaves out, has none (`nil`).
 - `Storehouse.Ecto.Stores` and `mix storehouse.stores` set the store in
   records' files: `fill/3` gives the files kept before theirs, and
   `move/3` gives the files of one store another, after

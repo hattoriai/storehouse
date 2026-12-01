@@ -291,7 +291,8 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
     @doc """
     The store of a schema's field of files (its `store:`,
-    `Storehouse.Ecto.File`), or `nil` for the default store.
+    `Storehouse.Ecto.File`), a module, or `nil` for the default store. A
+    name its `store:` gives is one of `Storehouse.stores/0`.
 
         Storehouse.Ecto.store(Invoice, :pdf)
         #=> MyApp.PrivateFiles
@@ -300,13 +301,20 @@ if Code.ensure_loaded?(Ecto.Changeset) do
     def store(schema, field) do
       case schema.__schema__(:type, field) do
         {:parameterized, {Storehouse.Ecto.File, params}} ->
-          Storehouse.Ecto.File.store(params)
+          field_store(params)
 
         {:array, {:parameterized, {Storehouse.Ecto.File, params}}} ->
-          Storehouse.Ecto.File.store(params)
+          field_store(params)
 
         _other ->
           nil
+      end
+    end
+
+    defp field_store(params) do
+      case Storehouse.Ecto.File.store(params) do
+        nil -> nil
+        store -> Storehouse.store!(store)
       end
     end
 
