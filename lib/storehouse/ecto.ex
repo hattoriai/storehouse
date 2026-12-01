@@ -51,6 +51,8 @@ if Code.ensure_loaded?(Ecto.Changeset) do
     @messages %{
       not_accepted: "is not a type that is accepted",
       too_large: "is too large",
+      too_small: "is too small",
+      wrong_aspect_ratio: "is not of the right shape",
       not_stored: "could not be stored",
       not_owner: "is not a file of this owner",
       too_many: "has too many files"
@@ -65,6 +67,9 @@ if Code.ensure_loaded?(Ecto.Changeset) do
 
       * `:accept` - the types the field takes (`Storehouse.Check.images()`).
       * `:max_bytes`, `:max_pixels` - the limits.
+      * `:min_width`, `:min_height`, `:max_width`, `:max_height`,
+        `:aspect_ratio` - an image's sides, as `Storehouse.Check.describe/3`
+        checks them: an avatar of at least 400 × 400 and square.
       * `:owner` - the owner the files must belong to
         (`Storehouse.owns?/2`): a file under another's prefix is an error
         of the field, so that a record never takes another's file.
@@ -214,7 +219,14 @@ if Code.ensure_loaded?(Ecto.Changeset) do
         not owned?(file, opts[:owner]) -> :not_owner
         is_list(opts[:accept]) and file.content_type not in opts[:accept] -> :not_accepted
         over?(file.bytes, opts[:max_bytes]) or over?(pixels, opts[:max_pixels]) -> :too_large
-        true -> nil
+        true -> dimensions(file, opts)
+      end
+    end
+
+    defp dimensions(file, opts) do
+      case Storehouse.Check.dimensions(file.width, file.height, opts) do
+        :ok -> nil
+        {:error, reason} -> reason
       end
     end
 

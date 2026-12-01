@@ -219,6 +219,11 @@ defmodule Storehouse do
     * `:accept` - the checked types to take, a list; another gives
       `{:error, :not_accepted}`. The default takes every one.
     * `:max_bytes`, `:max_pixels` - as `Storehouse.Check.describe/3`'s.
+    * `:min_width`, `:min_height`, `:max_width`, `:max_height`,
+      `:aspect_ratio` - an image's sides and shape, as
+      `Storehouse.Check.describe/3`'s: an image that misses them gives
+      `{:error, :too_small}`, `{:error, :too_large}` or
+      `{:error, :wrong_aspect_ratio}`, and is not stored.
     * `:adapter` - the store. The default is `adapter/0`.
     * `:key` - a function of the name and the checked content type that
       gives the key. The default is `&key/2`.

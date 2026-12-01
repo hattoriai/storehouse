@@ -83,6 +83,8 @@ export type UploadStatus =
 export type UploadErrorCode =
   | "not_accepted"
   | "too_large"
+  | "too_small"
+  | "wrong_aspect_ratio"
   | "storage_full"
   | "invalid_item"
   | "invalid_token"

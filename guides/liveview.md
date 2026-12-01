@@ -72,7 +72,8 @@ Each result is `{entry, {:ok, file}}` or `{entry, {:error, reason}}`, in
 the entries' order: the entry's `ref` matches what the browser has (a
 placeholder of yours for the file, say). The reasons are the upload's
 (`:too_large`, `:not_accepted`, `:too_many_files`), the check's
-(`:not_accepted` for `:accept`, `:too_large` for `:max_pixels`) and the
+(`:not_accepted` for `:accept`, `:too_large` for `:max_pixels`,
+`:too_small` and `:wrong_aspect_ratio` for an image's sides) and the
 store's own.
 
 ## Direct and streamed uploads

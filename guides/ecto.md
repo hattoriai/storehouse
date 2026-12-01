@@ -40,7 +40,7 @@ Storage's calls are a field and a function here:
 | `user.avatar.purge_later` | `Storehouse.Ecto.put_file(changeset, :avatar, nil)`, then `update/3` |
 | `user.photos.find(id).purge_later` | `Storehouse.Ecto.remove_file(changeset, :photos, key)`, then `update/3` |
 | `user.avatar.attached?` | `user.avatar != nil` |
-| Validating type and size | `:accept`, `:max_bytes`, `:max_pixels`, `:max_files` |
+| Validating type and size | `:accept`, `:max_bytes`, `:max_pixels`, `:max_files`, an image's sides and shape (`:min_width`, `:aspect_ratio`, …) |
 | `url_for(user.avatar)` | `file.url`, or `Storehouse.signed_url/2` for a private file |
 | `rails_blob_path` that checks the person | `Storehouse.Redirect` ([Private files](private_files.md)) |
 | `user.avatar.variant(resize_to_limit: [200, 200])` | `Storehouse.variant_url/3`, by preset ([Variants](variants.md)) |
@@ -106,6 +106,20 @@ of the field, as any validation), and when the record is saved, makes it
 permanent: a copy in the store, from its temporary key to its permanent
 one, in the save's transaction. A copy that fails is an error of the
 field, and the save rolls back.
+
+An image's sides and shape are limits too: `:min_width`, `:min_height`,
+`:max_width`, `:max_height`, and `:aspect_ratio` (`{16, 9}` to 1%,
+`:square`, `:landscape` or `:portrait`), as the browser draws the image.
+One that misses them is an error of the field, "is too small" or "is
+not of the right shape":
+
+```elixir
+Storehouse.Ecto.put_file(changeset, :avatar, avatar,
+  accept: Storehouse.Check.images(),
+  min_width: 400,
+  aspect_ratio: :square
+)
+```
 
 ## Many files in a record
 
