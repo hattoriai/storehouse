@@ -33,6 +33,10 @@ guide has the steps. Three things work differently:
 
 ### Added
 
+- `Storehouse.store_bytes/2` stores a file held in memory, and
+  `Storehouse.store_data_url/2` one sent as a base64 data URL, both
+  checked by their bytes as `store/2` checks a file, with its options;
+  past `:max_bytes`, refused before they are written or decoded.
 - `Storehouse.S3`'s `:server_side_encryption` (`"AES256"`, `"aws:kms"`,
   `"aws:kms:dsse"`), `:kms_key_id`, `:bucket_key` and `:storage_class`:
   how the bucket keeps each file, sent with every file written, stored,

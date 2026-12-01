@@ -449,6 +449,20 @@ its copy.
 {:ok, file} = Storehouse.store("priv/seeds/timeline.png", name: "Timeline.png")
 ```
 
+A file the app holds in memory, an email's attachment, an image an API
+was sent, is stored from its bytes with `Storehouse.store_bytes/2`, and
+one sent as a data URL (`"data:image/png;base64,…"`, a canvas's
+`toDataURL()`) with `Storehouse.store_data_url/2`. Both check the bytes
+as `store/2` does, take its options, and refuse what is past `:max_bytes`
+before writing or decoding anything.
+
+```elixir
+{:ok, file} = Storehouse.store_bytes(attachment.body, name: attachment.filename)
+
+{:ok, file} =
+  Storehouse.store_data_url(params["image"], accept: Storehouse.Check.images(), max_bytes: 5_000_000)
+```
+
 ## Reading files back
 
 A file the app keeps is read back to work on it: its metadata read, a
