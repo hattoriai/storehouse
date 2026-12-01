@@ -176,7 +176,7 @@ defmodule Storehouse.Archive do
   @spec store([entry()], Storehouse.Adapter.key(), keyword()) ::
           {:ok, Storehouse.File.t() | [Storehouse.File.t()]} | {:error, term()}
   def store(entries, key, opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
     opts = Keyword.put(opts, :adapter, adapter)
 
     with {:ok, format, opts} <- format(opts),
@@ -211,7 +211,7 @@ defmodule Storehouse.Archive do
   def store_later(entries, key, opts) do
     {module, function, args} = Keyword.fetch!(opts, :then)
     true = is_atom(module) and is_atom(function) and is_list(args)
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
 
     with {:ok, _format} <- format_module(opts) do
       kept =
@@ -230,7 +230,8 @@ defmodule Storehouse.Archive do
   defp kept_entry({name, {:stored, key}}) when is_binary(key), do: {name, {:stored, key}}
 
   defp kept_entry({_name, {:call, {m, f, a}}} = entry)
-       when is_atom(m) and is_atom(f) and is_list(a), do: entry
+       when is_atom(m) and is_atom(f) and is_list(a),
+       do: entry
 
   defp kept_entry({name, binary}) when is_binary(binary) do
     if byte_size(binary) <= @max_inline,
@@ -440,7 +441,7 @@ defmodule Storehouse.Archive do
   # Each entry as a format takes it: its name, size (or nil), type,
   # whether to compress it, and its bytes as a function of nothing.
   defp resolved(entries, opts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
     compression = Keyword.get(opts, :compression, :auto)
 
     with :ok <- names(entries) do
@@ -695,6 +696,7 @@ defmodule Storehouse.Archive do
       {:ok,
        %Storehouse.File{
          key: key,
+         store: Storehouse.store_name(adapter),
          url: url,
          name: Path.basename(key),
          content_type: type,

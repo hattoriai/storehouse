@@ -62,7 +62,7 @@ if Code.ensure_loaded?(Ecto.Query) do
     @spec find(module(), [source()], keyword()) :: Enumerable.t()
     def find(repo, sources, opts \\ []) do
       used = used(repo, sources, opts)
-      adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+      adapter = Storehouse.adapter(opts)
       cutoff = DateTime.add(DateTime.utc_now(), -Keyword.get(opts, :older_than, 86_400))
       keep = Keyword.get(opts, :keep, fn _key -> false end)
 
@@ -93,7 +93,7 @@ if Code.ensure_loaded?(Ecto.Query) do
     @spec delete(module(), [source()], keyword()) ::
             {:ok, %{files: non_neg_integer(), bytes: non_neg_integer()}} | {:error, term()}
     def delete(repo, sources, opts \\ []) do
-      adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+      adapter = Storehouse.adapter(opts)
       found = repo |> find(sources, opts) |> Enum.to_list()
       used = used(repo, sources, opts)
 

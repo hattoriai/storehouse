@@ -176,11 +176,9 @@ if Code.ensure_loaded?(Ecto.Query) do
     end
 
     defp delete_file(blob, opts) do
-      adapter =
-        case Storehouse.Job.module(blob.store || "") do
-          {:ok, module} -> module
-          _unknown -> Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
-        end
+      # An unknown store raises: deleting the key from another store
+      # could delete another file.
+      adapter = if blob.store, do: Storehouse.store!(blob.store), else: Storehouse.adapter(opts)
 
       Storehouse.delete_later(blob.key, adapter: adapter)
     end

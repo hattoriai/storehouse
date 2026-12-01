@@ -49,7 +49,7 @@ defmodule Storehouse.Analyzer.Preview do
 
   defp made(file, opts, draw) do
     image = Storehouse.tmp_path("preview") <> ".jpg"
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
 
     try do
       with :ok <- draw.(image),

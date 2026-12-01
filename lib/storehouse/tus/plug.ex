@@ -462,7 +462,7 @@ defmodule Storehouse.Tus.Plug do
     case upload do
       %{mode: :multipart} ->
         adapter =
-          upload[:adapter] || Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+          upload[:adapter] || Storehouse.adapter(opts)
 
         adapter.multipart_abort(upload.key, upload.upload_id)
 

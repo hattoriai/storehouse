@@ -171,7 +171,7 @@ defmodule Storehouse.Variants do
     {renderer, renderer_opts} = renderer!(config)
     variant = variant(file, preset!(config, preset), opts, :render)
     key = key(variant, config)
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
     meta = %{key: file.key, variant: key, preset: preset, width: variant.width}
 
     cond do
@@ -314,7 +314,7 @@ defmodule Storehouse.Variants do
   # and the store lists files. With none stored, a preview is still deleted
   # by its key: one request, not a listing.
   def delete(key, opts) do
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
     config = config(opts)
     variant? = String.starts_with?(key, config.prefix)
 
@@ -775,6 +775,7 @@ defmodule Storehouse.Variants do
       {:ok,
        %Storehouse.File{
          key: key,
+         store: Storehouse.store_name(adapter),
          url: adapter.url(key),
          name: Path.basename(key),
          bytes: head.bytes,
@@ -811,6 +812,7 @@ defmodule Storehouse.Variants do
         {:made,
          %Storehouse.File{
            key: key,
+           store: Storehouse.store_name(adapter),
            url: url,
            name: meta.name,
            bytes: meta.bytes,

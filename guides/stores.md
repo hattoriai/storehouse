@@ -84,21 +84,25 @@ defmodule MyApp.Scratch, do: use Storehouse.Local
 config :storehouse, MyApp.PrivateFiles, bucket: "acme-private", region: "eu-west-1", ...
 config :storehouse, MyApp.Media, bucket: "acme-media", endpoint: "https://….r2.cloudflarestorage.com", ...
 config :storehouse, MyApp.Scratch, root: "/var/lib/my_app/scratch", url_prefix: "/scratch", secret: ...
+
+# config/config.exs: each store's name
+config :storehouse, stores: [private: MyApp.PrivateFiles, media: MyApp.Media, scratch: MyApp.Scratch]
 ```
 
-Give a store as `adapter:` to any call (`store/2`, `presign_upload/4`,
+Give a store by name as `store:` (or by module as `adapter:`) to any call (`store/2`, `presign_upload/4`,
 `verify_upload/2`, `signed_url/2`, `read/2`, `delete/2`, …,
 `Storehouse.Live.allow/3`, `Storehouse.Redirect`), or to an Ecto field,
 whose files are then made permanent, deleted and analyzed there:
 
 ```elixir
-field :invoice, Storehouse.Ecto.File, store: MyApp.PrivateFiles
+Storehouse.store(path, store: :private)
+field :invoice, Storehouse.Ecto.File, store: :private
 ```
 
 A second local store is served by a plug of its own:
 
 ```elixir
-plug Storehouse.Local.Plug, store: MyApp.Scratch
+plug Storehouse.Local.Plug, store: :scratch
 ```
 
 `Storehouse.S3` and `Storehouse.Local` themselves stay the default store,
@@ -106,24 +110,72 @@ read from `config :storehouse, Storehouse.S3` (or `Storehouse.Local`), as
 before. With `use Storehouse.S3, otp_app: :my_app`, a store's config is
 `config :my_app, MyApp.PrivateFiles, …`.
 
-A `Storehouse.File` does not record its store: the field (or the call)
-names it.
+### A file's store
+
+A `Storehouse.File` has the name of the store it was stored in,
+`file.store`: `"private"`, or `"default"` for the default store
+(`Storehouse.stores/0`). An app whose files of one kind go to one store
+and the others to another (the videos to one, the documents to another)
+knows where each one is: `Storehouse.store!(file.store)` is its module.
+
+A file records the store's name, not its module: a module renamed, or
+another put in its place, changes the `stores:` list and not a single
+record. A file of a store the list leaves out records none (`nil`): name
+every store an app keeps files in.
+
+A name the list no longer has stays in the records as it is: a library's
+blob of it raises when it is used, and never goes to another store.
+
+A file kept before files had their store has none (`nil`). To write
+their store's name into the files of a field, run, when you choose:
+
+```sh
+mix storehouse.backfill_store_names --repo MyApp.Repo --schema MyApp.User --field avatar
+```
+
+or `Storehouse.Ecto.backfill_store_names/4`: each file with none gets
+its field's store (`store:`), or the default, a batch of records at a
+time, as jobs of the app's runner. With no `--field`, the schema is a
+library of files, whose rows that keep their store's module
+(`"MyApp.Media"`, as before stores had names) get its name; they are
+read as they are until then.
 
 ## Moving to another store
 
-`Storehouse.copy/2` copies a file from one store to another, under the
-same key, and `Storehouse.copy_prefix/2` every file under a prefix
-(`""` for all of them), several at once:
+The files of records move with their records: each file is copied to
+the new store, its record then says it is there, and the old copy is
+deleted, a record at a time, as jobs of the app's runner
+([Work out of the request](background.md)):
+
+```sh
+mix storehouse.move --repo MyApp.Repo --schema MyApp.User --field avatar --from s3 --to r2
+```
+
+or `Storehouse.Ecto.move/4`, whose query can move a part of the records
+at a time, both stores in use meanwhile: each record reads its files
+from the store it says.
 
 ```elixir
-Storehouse.copy_prefix("", from: MyApp.OldMedia, to: MyApp.Media, max_concurrency: 8)
+query = from(u in MyApp.User, where: u.inserted_at < ^cutoff)
+Storehouse.Ecto.move(MyApp.Repo, query, :avatar, from: :s3, to: :r2)
+```
+
+A library of files moves the same, with no `--field`.
+
+`Storehouse.copy/2` copies a file from one store to another, under the
+same key, and `Storehouse.copy_prefix/2` every file under a prefix
+(`""` for all of them), several at once, with no record changed: to fill
+a mirror, or to bring files into development.
+
+```elixir
+Storehouse.copy_prefix("", from: :s3, to: :r2, max_concurrency: 8)
 #=> {:ok, %{copied: 1_204, skipped: 0, failed: []}}
 ```
 
 or from the command line, with its progress:
 
 ```sh
-mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media
+mix storehouse.copy --from s3 --to r2
 ```
 
 A file the destination has already, of the same size and checksum, is
@@ -141,19 +193,23 @@ its mirrors, out of the request, retried until they answer
 defmodule MyApp.Media do
   use Storehouse.Mirror, primary: MyApp.OldMedia, mirrors: [MyApp.NewMedia]
 end
+
+config :storehouse,
+  stores: [media: MyApp.Media, old_media: MyApp.OldMedia, new_media: MyApp.NewMedia]
 ```
 
-1. Use `MyApp.Media` as the store. Its copies are jobs of the app's
-   runner ([Work out of the request](background.md)).
-2. Copy what there was: `mix storehouse.copy --from MyApp.OldMedia --to MyApp.NewMedia`.
+1. Use `media` as the store. Its copies are jobs of the app's runner
+   ([Work out of the request](background.md)).
+2. Copy what there was: `mix storehouse.copy --from old_media --to new_media`.
 3. Swap them, `primary: MyApp.NewMedia, mirrors: [MyApp.OldMedia]`, so
-   the app reads the new one; then use `MyApp.NewMedia` alone.
+   the app reads the new one; then put `media: MyApp.NewMedia` in the
+   list. The records say `media` throughout, and none changes.
 
 The same copy brings an account's files from production into
 development, to look into a problem with real files:
 
 ```sh
-mix storehouse.copy --from MyApp.ProductionMedia --to MyApp.Media --prefix accounts/42/
+mix storehouse.copy --from production_media --to media --prefix accounts/42/
 ```
 
 ## In development
@@ -254,13 +310,14 @@ Write a module with the three callbacks of `Storehouse.Adapter`
 (`put/3`, `url/1` and `delete/1`), and the optional ones for direct
 uploads and signed URLs (`presign_upload/3`, `read_head/2`,
 `signed_url/2`) and for reading files back (`head/1`, `read_range/3`),
-and name it in the config:
+and name it in the config, as the default store or as one of several:
 
 ```elixir
 config :storehouse, adapter: MyApp.Storage
+config :storehouse, stores: [storage: MyApp.Storage]
 ```
 
-or give it per call: `Storehouse.store(path, adapter: MyApp.Storage)`.
+and give it per call by its name: `Storehouse.store(path, store: :storage)`.
 The `Storehouse.Adapter` docs have an example on `ExAws.S3`, for an app
 that has it already.
 

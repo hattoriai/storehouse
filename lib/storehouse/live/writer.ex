@@ -25,7 +25,7 @@ if Code.ensure_loaded?(Phoenix.LiveView.UploadWriter) do
     @impl true
     def init(opts) do
       entry = Keyword.fetch!(opts, :entry)
-      adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+      adapter = Storehouse.adapter(opts)
       type = Check.claimed(entry.client_type)
       name = Storehouse.clean_name(entry.client_name)
 
@@ -124,6 +124,7 @@ if Code.ensure_loaded?(Phoenix.LiveView.UploadWriter) do
     defp file(state, url) do
       %Storehouse.File{
         key: state.key,
+        store: Storehouse.store_name(state.adapter),
         url: url,
         name: state.name,
         content_type: state.type,

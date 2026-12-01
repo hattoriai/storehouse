@@ -7,15 +7,16 @@ defmodule Mix.Tasks.Storehouse.Copy do
   (`Storehouse.Mirror`), or bring a production account's files into
   development.
 
-      mix storehouse.copy --from MyApp.OldMedia --to MyApp.Media
-      mix storehouse.copy --from MyApp.Media --to MyApp.DevMedia --prefix accounts/42/
+      mix storehouse.copy --from s3 --to r2
+      mix storehouse.copy --from media --to dev_media --prefix accounts/42/
 
   Files the destination has already are skipped, so it can be stopped and
   run again: it copies only what is missing.
 
   ## Options
 
-    * `--from` and `--to` - the stores, by module.
+    * `--from` and `--to` - the stores, by name (`config :storehouse,
+      stores:`), or by module.
     * `--prefix` - the keys to copy, by their start. The default is every
       file.
     * `--concurrency` - how many files are copied at once. The default
@@ -76,11 +77,21 @@ defmodule Mix.Tasks.Storehouse.Copy do
   end
 
   defp store!(opts, option) do
-    name = opts[option] || Mix.raise("Give the store to copy #{option}: --#{option} MyApp.Media")
+    name = opts[option] || Mix.raise("Give the store to copy #{option}: --#{option} media")
+
+    case Storehouse.fetch_store(name) do
+      {:ok, store} -> store
+      :error -> module_store!(name, option)
+    end
+  end
+
+  # A store by its module, as MyApp.Media, for one the list leaves out.
+  defp module_store!(name, option) do
     store = Module.concat([name])
 
     if Code.ensure_loaded?(store),
       do: store,
-      else: Mix.raise("No store #{name}: --#{option} names a module, as MyApp.Media")
+      else:
+        Mix.raise("No store #{name}: --#{option} names a store of `config :storehouse, stores:`")
   end
 end

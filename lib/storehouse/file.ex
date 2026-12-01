@@ -4,6 +4,11 @@ defmodule Storehouse.File do
   its records (or a document's data) to show and serve it again.
 
     * `:key` - its key in the store (`Storehouse.key/2`).
+    * `:store` - the name of the store it is kept in (`Storehouse.stores/0`):
+      `"default"`, or a name of `config :storehouse, stores:`. An app with
+      more than one store knows where each file is, and a module renamed
+      changes the list, not the files. `nil` for a file of a store the list
+      leaves out, or kept before files had their store.
     * `:url` - its URL, from the store.
     * `:name` - the client's file name, for display only
       (`Storehouse.clean_name/1`).
@@ -35,6 +40,7 @@ defmodule Storehouse.File do
   @enforce_keys [:key, :url, :name, :content_type, :bytes]
   defstruct [
     :key,
+    :store,
     :url,
     :name,
     :content_type,
@@ -49,6 +55,7 @@ defmodule Storehouse.File do
 
   @type t :: %__MODULE__{
           key: Storehouse.Adapter.key(),
+          store: String.t() | nil,
           url: String.t(),
           name: String.t(),
           content_type: String.t(),
@@ -61,7 +68,7 @@ defmodule Storehouse.File do
           analysis: %{String.t() => Storehouse.Analysis.t()}
         }
 
-  @public ~w(key url name content_type bytes width height checksum preview metadata)a
+  @public ~w(key store url name content_type bytes width height checksum preview metadata)a
 
   @doc "Whether the file is an image (PNG, JPEG, GIF or WebP)."
   @spec image?(t()) :: boolean()

@@ -70,7 +70,7 @@ defmodule Storehouse.Sweeper do
   """
   @spec sweep(keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
   def sweep(opts \\ []) do
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
     prefix = Keyword.get_lazy(opts, :prefix, &Storehouse.cache_prefix/0)
     now = DateTime.utc_now()
     before = DateTime.add(now, -Keyword.get(opts, :max_age, 86_400))

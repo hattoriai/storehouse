@@ -26,7 +26,8 @@ defmodule Storehouse.Redirect do
       default is 300.
     * `:disposition` - `"inline"` or `"attachment"`, for the signed URL.
       A request's `?download=1` asks for a download.
-    * `:adapter` - the store. The default is `Storehouse.adapter/0`.
+    * `:store` - the store, by name (`Storehouse.stores/0`), or `:adapter`,
+      by module. The default is `Storehouse.adapter/0`.
   """
 
   @behaviour Plug
@@ -35,7 +36,7 @@ defmodule Storehouse.Redirect do
 
   @impl Plug
   def init(opts) do
-    opts = Keyword.validate!(opts, [:authorize, :adapter, :disposition, expires_in: 300])
+    opts = Keyword.validate!(opts, [:authorize, :store, :adapter, :disposition, expires_in: 300])
 
     case opts[:authorize] do
       fun when is_function(fun, 2) or fun == true ->
@@ -71,7 +72,7 @@ defmodule Storehouse.Redirect do
   defp allowed?(fun, conn, key), do: fun.(conn, key) == true
 
   defp signed_opts(conn, key, opts) do
-    base = Keyword.take(opts, [:adapter, :expires_in, :disposition])
+    base = Keyword.take(opts, [:store, :adapter, :expires_in, :disposition])
 
     if conn.query_params["download"] in ["1", "true"],
       do: Keyword.merge(base, disposition: "attachment", filename: Path.basename(key)),

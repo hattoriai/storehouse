@@ -75,7 +75,7 @@ defmodule Storehouse.Purge do
   @spec request(String.t(), keyword()) :: request()
   def request(key, opts \\ []) do
     config = config()
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
 
     urls =
       [adapter.url(key)] ++
@@ -99,7 +99,7 @@ defmodule Storehouse.Purge do
   def deleted_prefix(prefix, opts) do
     if purger() && opts[:purge] != false do
       config = config()
-      adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+      adapter = Storehouse.adapter(opts)
       prefixes = [adapter.url(prefix) | Storehouse.Variants.url_prefixes(prefix, opts)]
 
       enqueue(

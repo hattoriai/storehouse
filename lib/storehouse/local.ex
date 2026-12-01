@@ -62,7 +62,7 @@ defmodule Storehouse.Local do
 
   The module is a `Storehouse.Adapter`: give it as `adapter:` (or a field's
   `store:`, `Storehouse.Ecto.File`), and serve its files with a plug of
-  their own, `plug Storehouse.Local.Plug, store: MyApp.Scratch`. With `otp_app: :my_app`, its config is
+  their own, `plug Storehouse.Local.Plug, store: :scratch`. With `otp_app: :my_app`, its config is
   `config :my_app, MyApp.PrivateFiles, …`.
   """
   defmacro __using__(opts) do

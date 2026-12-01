@@ -78,7 +78,7 @@ defmodule Storehouse.Proxy do
   @impl Plug
   def call(%Plug.Conn{method: method} = conn, opts) when method in ["GET", "HEAD"] do
     key = Enum.join(conn.path_info, "/")
-    adapter = Keyword.get_lazy(opts, :adapter, &Storehouse.adapter/0)
+    adapter = Storehouse.adapter(opts)
 
     with true <- Storehouse.valid_key?(key),
          true <- allowed?(opts[:authorize], conn, key),
