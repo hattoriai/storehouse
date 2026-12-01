@@ -192,6 +192,17 @@ defmodule Storehouse.Check do
       whose size its first bytes do not say (a TIFF whose directory comes
       after its pixels) has none to check here: `Storehouse.Renderer.Vix`
       checks its size again before it renders it.
+    * `:min_width`, `:min_height` - an image narrower or shorter gives
+      `{:error, :too_small}`: an avatar of at least 400 × 400.
+    * `:max_width`, `:max_height` - an image wider or taller gives
+      `{:error, :too_large}`.
+    * `:aspect_ratio` - an image of another shape gives
+      `{:error, :wrong_aspect_ratio}`: `{16, 9}` (to 1%), `:square`,
+      `:landscape` (wider than tall) or `:portrait` (taller than wide).
+
+  The sides are the image's as a browser draws it, turned as its EXIF
+  says. They are checked only of a file whose header gives them: give
+  `:accept` too (`images/0`) for an image and nothing else.
   """
   @spec describe(Path.t(), String.t() | nil, keyword()) :: {:ok, description()} | {:error, term()}
   def describe(path, claim \\ nil, opts \\ []) do
@@ -218,7 +229,8 @@ defmodule Storehouse.Check do
       end
 
     with :ok <- at_most(bytes, opts[:max_bytes]),
-         :ok <- pixels_at_most(width, height, opts[:max_pixels]) do
+         :ok <- pixels_at_most(width, height, opts[:max_pixels]),
+         :ok <- dimensions(shown(width), shown(height), opts) do
       {:ok,
        %{content_type: content_type, bytes: bytes, width: shown(width), height: shown(height)}}
     end
@@ -231,6 +243,69 @@ defmodule Storehouse.Check do
     do: at_most(width * height, max)
 
   defp pixels_at_most(_width, _height, _max), do: :ok
+
+  @doc """
+  The options of an image's sides that `describe/3` takes, for the calls
+  that pass on a list of options.
+  """
+  @spec dimension_options() :: [atom()]
+  def dimension_options, do: [:min_width, :min_height, :max_width, :max_height, :aspect_ratio]
+
+  @doc """
+  Checks an image's `width` and `height` against `describe/3`'s
+  `:min_width`, `:min_height`, `:max_width`, `:max_height` and
+  `:aspect_ratio`: `:ok`, or why not. A file of no size (not an image) is
+  `:ok`.
+
+  ## Examples
+
+      iex> Storehouse.Check.dimensions(1920, 1080, aspect_ratio: {16, 9}, min_width: 1280)
+      :ok
+
+      iex> Storehouse.Check.dimensions(300, 300, min_width: 400)
+      {:error, :too_small}
+
+      iex> Storehouse.Check.dimensions(800, 600, aspect_ratio: :square)
+      {:error, :wrong_aspect_ratio}
+
+  """
+  @spec dimensions(pos_integer() | nil, pos_integer() | nil, keyword()) :: :ok | {:error, atom()}
+  def dimensions(width, height, opts) when is_integer(width) and is_integer(height) do
+    cond do
+      below?(width, opts[:min_width]) or below?(height, opts[:min_height]) ->
+        {:error, :too_small}
+
+      above?(width, opts[:max_width]) or above?(height, opts[:max_height]) ->
+        {:error, :too_large}
+
+      not shaped?(width, height, opts[:aspect_ratio]) ->
+        {:error, :wrong_aspect_ratio}
+
+      true ->
+        :ok
+    end
+  end
+
+  def dimensions(_width, _height, _opts), do: :ok
+
+  defp below?(side, min), do: is_integer(min) and side < min
+  defp above?(side, max), do: is_integer(max) and side > max
+
+  defp shaped?(_width, _height, nil), do: true
+  defp shaped?(width, height, :square), do: shaped?(width, height, {1, 1})
+  defp shaped?(width, height, :landscape), do: width > height
+  defp shaped?(width, height, :portrait), do: height > width
+
+  # Within 1% of the ratio: 1920 × 1081 is 16:9.
+  defp shaped?(width, height, {w, h}) when is_integer(w) and is_integer(h) and w > 0 and h > 0,
+    do: abs(width * h - height * w) <= height * w / 100
+
+  defp shaped?(_width, _height, ratio),
+    do:
+      raise(
+        ArgumentError,
+        "aspect_ratio: give {width, height}, :square, :landscape or :portrait, got: #{inspect(ratio)}"
+      )
 
   defp shown(:huge), do: nil
   defp shown(size), do: size

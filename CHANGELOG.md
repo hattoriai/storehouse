@@ -37,6 +37,13 @@ guide has the steps. Three things work differently:
   `Storehouse.store_data_url/2` one sent as a base64 data URL, both
   checked by their bytes as `store/2` checks a file, with its options;
   past `:max_bytes`, refused before they are written or decoded.
+- An image's sides and shape are checked from its bytes, as its size
+  is: `:min_width`, `:min_height`, `:max_width`, `:max_height` and
+  `:aspect_ratio` (`{16, 9}` to 1%, `:square`, `:landscape`,
+  `:portrait`), in `store/2`, direct, streamed and tus uploads,
+  `Storehouse.Live` and `Storehouse.Ecto.put_file/4`, which says "is too
+  small" or "is not of the right shape" (`Storehouse.Check.dimensions/3`).
+  The client's error codes have `"too_small"` and `"wrong_aspect_ratio"`.
 - `Storehouse.S3`'s `:server_side_encryption` (`"AES256"`, `"aws:kms"`,
   `"aws:kms:dsse"`), `:kms_key_id`, `:bucket_key` and `:storage_class`:
   how the bucket keeps each file, sent with every file written, stored,

@@ -16,7 +16,7 @@ defmodule Storehouse.Batch do
     * `{:existing, file}` - a file the app has already (`:existing`):
       nothing to upload, nothing kept twice.
     * `{:error, code}` - an atom the frontend translates: `:not_accepted`,
-      `:too_large`, `:storage_full`, `:invalid_checksum`, `:not_owner`,
+      `:too_large`, `:too_small`, `:wrong_aspect_ratio`, `:storage_full`, `:invalid_checksum`, `:not_owner`,
       `:invalid_token`, `:invalid_item`, `:too_many`, or the store's.
 
   ## The token
