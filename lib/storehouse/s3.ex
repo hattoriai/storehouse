@@ -67,6 +67,18 @@ defmodule Storehouse.S3 do
     * `:storage_class` - the storage class of each file it keeps:
       `"STANDARD_IA"`, `"INTELLIGENT_TIERING"`, `"GLACIER_IR"`, … The
       default is none sent: the bucket's, `STANDARD` on AWS.
+    * `:multipart_threshold` - the size in bytes past which a file the
+      app stores (`put/3`) goes in the parts of a multipart upload, two at
+      a time, each with its checksum, and not in one `PUT`. S3's API takes
+      no single `PUT` past 5 GiB (AWS, R2, B2, Spaces, Wasabi; others set
+      their own limits), and a part that fails is all that is sent again.
+      The default is 100 MiB. `:infinity` always sends one `PUT`: for a
+      store that has no multipart API, or that refuses its checksums.
+    * `:part_size` - the size in bytes of each part, of a file stored
+      (`put/3`) or streamed in (`stream_open/2`). The default is 8 MiB, and
+      no part is smaller than 5 MiB, S3's least. S3's API takes at most
+      10,000 parts: a file stored from the disk goes in larger parts when
+      it needs more than that, so a part size suits files of any size.
     * `:if_none_match` - whether an upload straight to the bucket is
       signed with `If-None-Match: *`, so the bucket takes it only where no
       file is: its URL cannot replace a file once it was checked. The
@@ -204,10 +216,65 @@ defmodule Storehouse.S3 do
   @impl Storehouse.Adapter
   def put(key, path, meta), do: put(config(), key, path, meta)
 
+  # Past this, a file goes in parts (`:multipart_threshold`).
+  @multipart_threshold 100 * 1_048_576
+  # S3's API takes at most this many parts in one upload.
+  @max_parts 10_000
+
   @doc false
   def put(c, key, path, meta) do
-    with {:ok, uri} <- object_uri(c, key),
-         {:ok, %File.Stat{size: size}} <- File.stat(path) do
+    with {:ok, %File.Stat{size: size}} <- File.stat(path) do
+      if in_parts?(c, size),
+        do: put_in_parts(c, key, path, size, meta),
+        else: put_whole(c, key, path, size, meta)
+    end
+  end
+
+  # Whether a file of `size` bytes goes in parts (`:multipart_threshold`).
+  @doc false
+  def in_parts?(c, size) do
+    case Keyword.get(c, :multipart_threshold, @multipart_threshold) do
+      :infinity -> false
+      threshold when is_integer(threshold) and threshold >= 0 -> size > threshold
+    end
+  end
+
+  # The size of each part of a file of `size` bytes: the store's, or more,
+  # in whole MiB, when the file would need more than S3's 10,000 parts.
+  @doc false
+  def part_size(part_size, size) do
+    least = div(size + @max_parts - 1, @max_parts)
+    max(part_size, div(least + 1_048_575, 1_048_576) * 1_048_576)
+  end
+
+  # A large file, read from the disk a part at a time, through the parts of
+  # a streamed upload (`stream_open/2`), each part checked by its checksum.
+  defp put_in_parts(c, key, path, size, meta) do
+    with {:ok, stream} <- stream_open(c, key, meta) do
+      stream = %{stream | part_size: part_size(stream.part_size, size)}
+
+      case write_parts(stream, File.stream!(path, stream.part_size)) do
+        {:ok, stream} ->
+          stream_close(stream)
+
+        {:error, reason, stream} ->
+          stream_abort(stream)
+          {:error, reason}
+      end
+    end
+  end
+
+  defp write_parts(stream, chunks) do
+    Enum.reduce_while(chunks, {:ok, stream}, fn chunk, {:ok, stream} ->
+      case stream_write(stream, chunk) do
+        {:ok, stream} -> {:cont, {:ok, stream}}
+        {:error, reason} -> {:halt, {:error, reason, stream}}
+      end
+    end)
+  end
+
+  defp put_whole(c, key, path, size, meta) do
+    with {:ok, uri} <- object_uri(c, key) do
       type = Map.get(meta, :content_type, "application/octet-stream")
 
       # With its checksum, the bucket refuses a file that is not the one sent.
