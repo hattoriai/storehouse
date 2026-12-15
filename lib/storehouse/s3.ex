@@ -67,6 +67,11 @@ defmodule Storehouse.S3 do
     * `:storage_class` - the storage class of each file it keeps:
       `"STANDARD_IA"`, `"INTELLIGENT_TIERING"`, `"GLACIER_IR"`, … The
       default is none sent: the bucket's, `STANDARD` on AWS.
+    * `:multipart_threshold` - the size in bytes past which a file the
+      app stores (`put/3`) goes in parts of a multipart upload, `:part_size`
+      each (8 MiB by default), two at a time, each with its checksum: S3
+      and R2 take no single `PUT` past 5 GiB, and a part that fails is all
+      that is sent again. The default is 100 MiB.
     * `:if_none_match` - whether an upload straight to the bucket is
       signed with `If-None-Match: *`, so the bucket takes it only where no
       file is: its URL cannot replace a file once it was checked. The
@@ -204,10 +209,44 @@ defmodule Storehouse.S3 do
   @impl Storehouse.Adapter
   def put(key, path, meta), do: put(config(), key, path, meta)
 
+  # Past this, a file goes in parts (`:multipart_threshold`).
+  @multipart_threshold 100 * 1_048_576
+
   @doc false
   def put(c, key, path, meta) do
-    with {:ok, uri} <- object_uri(c, key),
-         {:ok, %File.Stat{size: size}} <- File.stat(path) do
+    with {:ok, %File.Stat{size: size}} <- File.stat(path) do
+      if size > Keyword.get(c, :multipart_threshold, @multipart_threshold),
+        do: put_in_parts(c, key, path, meta),
+        else: put_whole(c, key, path, size, meta)
+    end
+  end
+
+  # A large file, read from the disk a part at a time, through the parts of
+  # a streamed upload (`stream_open/2`), each part checked by its checksum.
+  defp put_in_parts(c, key, path, meta) do
+    with {:ok, stream} <- stream_open(c, key, meta) do
+      case write_parts(stream, File.stream!(path, stream.part_size)) do
+        {:ok, stream} ->
+          stream_close(stream)
+
+        {:error, reason, stream} ->
+          stream_abort(stream)
+          {:error, reason}
+      end
+    end
+  end
+
+  defp write_parts(stream, chunks) do
+    Enum.reduce_while(chunks, {:ok, stream}, fn chunk, {:ok, stream} ->
+      case stream_write(stream, chunk) do
+        {:ok, stream} -> {:cont, {:ok, stream}}
+        {:error, reason} -> {:halt, {:error, reason, stream}}
+      end
+    end)
+  end
+
+  defp put_whole(c, key, path, size, meta) do
+    with {:ok, uri} <- object_uri(c, key) do
       type = Map.get(meta, :content_type, "application/octet-stream")
 
       # With its checksum, the bucket refuses a file that is not the one sent.

@@ -7,6 +7,17 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- **`Storehouse.S3` stores a large file in parts.** `put/3` (and so
+  `Storehouse.store/2`) sent every file in one `PUT`, which S3 and R2
+  refuse past 5 GiB: an export of a few gigabytes could not be stored. A
+  file past `:multipart_threshold` (100 MiB by default) now goes in the
+  parts of a multipart upload, read from the disk `:part_size` at a time,
+  two on their way at once, each with its checksum, as an upload streamed
+  through the app does. A part that fails ends the upload, and nothing of
+  it stays in the bucket.
+
 ## [0.6.0] - 2026-12-01
 
 A stored file says which store it is in, by the store's name, and files

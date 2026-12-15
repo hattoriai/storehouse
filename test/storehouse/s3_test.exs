@@ -67,6 +67,45 @@ defmodule Storehouse.S3Test do
     status
   end
 
+  describe "a file past :multipart_threshold" do
+    setup do
+      config = Application.get_env(:storehouse, S3)
+
+      Application.put_env(
+        :storehouse,
+        S3,
+        config ++ [multipart_threshold: 6_291_456, part_size: 5_242_880]
+      )
+
+      :ok
+    end
+
+    @tag :tmp_dir
+    test "goes in parts, and is read back whole", %{tmp_dir: dir} do
+      # 12 MiB: three parts of 5, 5 and 2 MiB.
+      data = :crypto.strong_rand_bytes(12_582_912)
+      path = Path.join(dir, "site.zip")
+      File.write!(path, data)
+
+      assert {:ok, _url} = S3.put("exports/site.zip", path, %{content_type: "application/zip"})
+
+      assert {:ok, %{bytes: 12_582_912, content_type: "application/zip"}} =
+               S3.head("exports/site.zip")
+
+      assert {:ok, ^data} = Storehouse.read("exports/site.zip", adapter: S3)
+    end
+
+    @tag :tmp_dir
+    test "a file under it still goes whole", %{tmp_dir: dir} do
+      data = :crypto.strong_rand_bytes(1_048_576)
+      path = Path.join(dir, "small.zip")
+      File.write!(path, data)
+
+      assert {:ok, _url} = S3.put("exports/small.zip", path, %{content_type: "application/zip"})
+      assert {:ok, ^data} = Storehouse.read("exports/small.zip", adapter: S3)
+    end
+  end
+
   test "stores a file, serves it at a signed URL, and deletes it" do
     assert {:ok, file} = Storehouse.store(Path.join(@fixtures, "harbour.jpg"), adapter: S3)
     assert file.url =~ ~r"/storehouse-\d+/\d{4}/\d{2}/[0-9a-f-]+-harbour\.jpg\z"
