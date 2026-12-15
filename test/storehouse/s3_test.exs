@@ -96,6 +96,18 @@ defmodule Storehouse.S3Test do
     end
 
     @tag :tmp_dir
+    test "no file goes in parts with :infinity", %{tmp_dir: dir} do
+      config = Application.get_env(:storehouse, S3)
+      Application.put_env(:storehouse, S3, Keyword.put(config, :multipart_threshold, :infinity))
+      data = :crypto.strong_rand_bytes(12_582_912)
+      path = Path.join(dir, "whole.zip")
+      File.write!(path, data)
+
+      assert {:ok, _url} = S3.put("exports/whole.zip", path, %{content_type: "application/zip"})
+      assert {:ok, ^data} = Storehouse.read("exports/whole.zip", adapter: S3)
+    end
+
+    @tag :tmp_dir
     test "a file under it still goes whole", %{tmp_dir: dir} do
       data = :crypto.strong_rand_bytes(1_048_576)
       path = Path.join(dir, "small.zip")

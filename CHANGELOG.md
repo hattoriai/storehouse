@@ -16,7 +16,10 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
   parts of a multipart upload, read from the disk `:part_size` at a time,
   two on their way at once, each with its checksum, as an upload streamed
   through the app does. A part that fails ends the upload, and nothing of
-  it stays in the bucket.
+  it stays in the bucket. A file that would need more than S3's 10,000
+  parts goes in larger ones, so a file of any size can be stored.
+  `multipart_threshold: :infinity` keeps one `PUT` for every file, for a
+  store that has no multipart API or refuses its checksums.
 
 ## [0.6.0] - 2026-12-01
 
