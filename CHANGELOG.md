@@ -7,6 +7,13 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- **`Storehouse.Archive`'s `:on_entry`.** `stream/2` and `store/3` call
+  it with each entry's name once its bytes are in the archive, in order,
+  with any format: to tell a person how far an export is ("12 of 40
+  stories"). `store_later/3` does not keep it, as a job keeps no function.
+
 ## [0.6.1] - 2026-12-15
 
 `Storehouse.S3` stores a file of any size: past `:multipart_threshold`,
