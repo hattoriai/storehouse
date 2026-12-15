@@ -1,6 +1,8 @@
 defmodule Storehouse.Image.HashesTest do
   use ExUnit.Case, async: true
 
+  import Bitwise
+
   alias Storehouse.Analyzer
   alias Storehouse.Memory
 
@@ -17,6 +19,54 @@ defmodule Storehouse.Image.HashesTest do
     :ok
   end
 
+  # The reference's ThumbHash, but for the varying terms of a channel whose
+  # scale rounds to 0, as a grey image's colour or a photo's one alpha:
+  # those terms are only the floats' noise, divided by a scale that is
+  # noise too, so they come from the last bit of each cos, which macOS's
+  # libm and glibc give differently. A decoder multiplies them by that 0
+  # scale: they change nothing in the image.
+  defp assert_thumbhash(hash, reference, width, height) do
+    assert byte_size(hash) == byte_size(reference)
+    assert significant(hash, width, height) == significant(reference, width, height)
+  end
+
+  defp significant(hash, width, height) do
+    <<header24::little-24, header16::little-16, rest::binary>> = hash
+    alpha? = (header24 >>> 23 &&& 1) == 1
+    limit = if alpha?, do: 5, else: 7
+    lx = max(1, floor(limit * width / max(width, height) + 0.5))
+    ly = max(1, floor(limit * height / max(width, height) + 0.5))
+
+    {header, acs, scales} =
+      if alpha? do
+        <<alpha, acs::binary>> = rest
+        {binary_part(hash, 0, 6), acs, [alpha >>> 4]}
+      else
+        {binary_part(hash, 0, 5), rest, []}
+      end
+
+    channels =
+      Enum.zip(
+        [terms(max(3, lx), max(3, ly)), terms(3, 3), terms(3, 3), terms(5, 5)],
+        [header24 >>> 18 &&& 31, header16 >>> 3 &&& 63, header16 >>> 9 &&& 63] ++ scales
+      )
+
+    nibbles = for <<high::4, low::4 <- acs>>, nibble <- [low, high], do: nibble
+
+    {kept, _rest} =
+      Enum.flat_map_reduce(channels, nibbles, fn {count, scale}, nibbles ->
+        {ac, nibbles} = Enum.split(nibbles, count)
+        {if(scale == 0, do: List.duplicate(:noise, count), else: ac), nibbles}
+      end)
+
+    {header, kept}
+  end
+
+  # The varying terms of a channel of nx × ny, as the encoder takes them.
+  defp terms(nx, ny) do
+    length(for cy <- 0..(ny - 1), cx <- 0..(nx - 1), cx * ny < nx * (ny - cy), do: 1) - 1
+  end
+
   defp analyzed(name, step) do
     {:ok, file} = Storehouse.store(Path.join(@fixtures, name), adapter: Memory)
     {:ok, file} = Storehouse.analyze(file, [step], adapter: Memory)
@@ -30,8 +80,12 @@ defmodule Storehouse.Image.HashesTest do
         rgba = Base.decode64!(image["rgba"])
         rgb = Base.decode64!(image["rgb"])
 
-        assert Base.encode64(Storehouse.Image.ThumbHash.encode(image["w"], image["h"], rgba)) ==
-                 image["thumbhash"]
+        assert_thumbhash(
+          Storehouse.Image.ThumbHash.encode(image["w"], image["h"], rgba),
+          Base.decode64!(image["thumbhash"]),
+          image["w"],
+          image["h"]
+        )
 
         assert Storehouse.Image.BlurHash.encode(image["w"], image["h"], rgb, 4, 3) ==
                  image["blurhash"]

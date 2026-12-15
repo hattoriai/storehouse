@@ -211,7 +211,9 @@ defmodule Storehouse.ArchiveTest do
         # another (a container's C), it escapes it, as \303\274.
         {listing, 0} = System.cmd(tar_cmd, ["tf", path], env: utf8_locale())
         File.rm(path)
-        assert long in String.split(listing, "\n")
+        # macOS's bsdtar prints a name decomposed (NFD: u and U+0308, not
+        # ü): the same name, in another normal form.
+        assert long in String.split(:unicode.characters_to_nfc_binary(listing), "\n")
       end
     end
 
