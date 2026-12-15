@@ -7,6 +7,12 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-15
+
+`Storehouse.S3` stores a file of any size: past `:multipart_threshold`,
+in the parts of a multipart upload. Nothing in an app's code has to
+change.
+
 ### Fixed
 
 - **`Storehouse.S3` stores a large file in parts.** `put/3` (and so
