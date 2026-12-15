@@ -650,7 +650,8 @@ defmodule Storehouse.Archive do
   defp stored(format, entries, key, adapter, opts) do
     with true <- Storehouse.supports?(adapter, :stream_open, 2) || {:error, :not_supported},
          type = format.content_type(entries, opts),
-         {:ok, upload} <- opened(adapter, key, type) do
+         {:ok, upload} <-
+           opened(adapter, key, %{content_type: type, max_bytes: bound(format, entries, opts)}) do
       case written(format.stream(entries, opts), adapter, upload) do
         {:ok, upload, bytes, hash} -> closed(adapter, upload, key, bytes, hash, type)
         {:error, upload, reason} -> aborted(adapter, upload, reason)
@@ -660,13 +661,26 @@ defmodule Storehouse.Archive do
 
   # A store that opens no stream over a file there (the local disk) is
   # rid of it first: an archive made again takes its place.
-  defp opened(adapter, key, type) do
-    case adapter.stream_open(key, %{content_type: type}) do
+  defp opened(adapter, key, meta) do
+    case adapter.stream_open(key, meta) do
       {:error, :eexist} ->
-        with :ok <- adapter.delete(key), do: adapter.stream_open(key, %{content_type: type})
+        with :ok <- adapter.delete(key), do: adapter.stream_open(key, meta)
 
       opened ->
         opened
+    end
+  end
+
+  # The most the archive can be, for a store that sizes its parts by it
+  # (S3's 10,000 parts): a format's "about" with an eighth more, as an
+  # app's own format may give less than it makes; nil with an entry of
+  # unknown size.
+  @doc false
+  def bound(format, entries, opts) do
+    case format.size(entries, opts) do
+      {:ok, bytes} -> bytes
+      {:about, bytes} -> bytes + div(bytes, 8)
+      :unknown -> nil
     end
   end
 
