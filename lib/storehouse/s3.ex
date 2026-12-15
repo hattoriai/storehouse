@@ -77,8 +77,11 @@ defmodule Storehouse.S3 do
     * `:part_size` - the size in bytes of each part, of a file stored
       (`put/3`) or streamed in (`stream_open/2`). The default is 8 MiB, and
       no part is smaller than 5 MiB, S3's least. S3's API takes at most
-      10,000 parts: a file stored from the disk goes in larger parts when
-      it needs more than that, so a part size suits files of any size.
+      10,000 parts: a file whose size is known goes in larger parts when it
+      needs more than that (one stored from the disk, an upload of the size
+      the browser gave, a copy, an archive by its size or the most it can
+      be). A file streamed in with no size known keeps this part size, and
+      holds at most 10,000 of them: about 78 GiB at 8 MiB.
     * `:if_none_match` - whether an upload straight to the bucket is
       signed with `If-None-Match: *`, so the bucket takes it only where no
       file is: its URL cannot replace a file once it was checked. The
@@ -250,9 +253,7 @@ defmodule Storehouse.S3 do
   # A large file, read from the disk a part at a time, through the parts of
   # a streamed upload (`stream_open/2`), each part checked by its checksum.
   defp put_in_parts(c, key, path, size, meta) do
-    with {:ok, stream} <- stream_open(c, key, meta) do
-      stream = %{stream | part_size: part_size(stream.part_size, size)}
-
+    with {:ok, stream} <- stream_open(c, key, Map.put(meta, :bytes, size)) do
       case write_parts(stream, File.stream!(path, stream.part_size)) do
         {:ok, stream} ->
           stream_close(stream)
@@ -863,7 +864,13 @@ defmodule Storehouse.S3 do
   def stream_open(c, key, meta) do
     with {:ok, uri} <- object_uri(c, key) do
       type = Map.get(meta, :content_type, "application/octet-stream")
-      part_size = max(Keyword.get(c, :part_size, 8 * 1_048_576), @min_part)
+      # A size the caller knows, or the most it can be, makes larger parts
+      # where 10,000 of the store's would not hold it.
+      part_size =
+        c
+        |> Keyword.get(:part_size, 8 * 1_048_576)
+        |> max(@min_part)
+        |> part_size(meta[:bytes] || meta[:max_bytes] || 0)
 
       {:ok,
        %{

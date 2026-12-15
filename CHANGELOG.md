@@ -7,6 +7,16 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Fixed
+
+- **A large archive, upload or copy fits S3's 10,000 parts.** A stream
+  into S3 (`stream_open/2`) kept `:part_size` (8 MiB) whatever its size,
+  so one past about 78 GiB failed at its 10,001st part. It now goes in
+  larger parts when its size is known: `Storehouse.Archive.store/3` gives
+  the most the archive can be (`:max_bytes`), an upload streamed through
+  the app the size the browser gave, and a copy the file's (`:bytes`). A
+  stream of unknown size keeps `:part_size`.
+
 ## [0.6.1] - 2026-12-15
 
 `Storehouse.S3` stores a file of any size: past `:multipart_threshold`,
