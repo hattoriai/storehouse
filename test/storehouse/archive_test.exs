@@ -281,6 +281,74 @@ defmodule Storehouse.ArchiveTest do
     end
   end
 
+  describe ":on_entry" do
+    test "is told each entry's name once its bytes are in, in order", %{photo: photo} do
+      test = self()
+
+      entries = [
+        {"notes.txt", @text},
+        {"photos/harbour.jpg", {:stored, photo.key}},
+        {"end.txt", "end"}
+      ]
+
+      {:ok, archive} =
+        Archive.stream(entries, adapter: Memory, on_entry: &send(test, {:entry, &1}))
+
+      refute_received {:entry, _}
+
+      zip = archive |> Enum.to_list() |> IO.iodata_to_binary()
+      assert Map.keys(unzipped(zip)) == ~w(end.txt notes.txt photos/harbour.jpg)
+
+      assert_received {:entry, "notes.txt"}
+      assert_received {:entry, "photos/harbour.jpg"}
+      assert_received {:entry, "end.txt"}
+      assert {:messages, []} = Process.info(self(), :messages)
+    end
+
+    test "after its bytes, before the next entry's", %{photo: photo} do
+      test = self()
+
+      entries = [
+        {"a.txt", {:stream, Stream.map(["a"], &(send(test, :a) && &1))}},
+        {"b.jpg", {:stored, photo.key}}
+      ]
+
+      {:ok, archive} =
+        Archive.stream(entries, adapter: Memory, on_entry: &send(test, {:entry, &1}))
+
+      Stream.run(archive)
+
+      assert {:messages, [:a, {:entry, "a.txt"}, {:entry, "b.jpg"}]} =
+               Process.info(self(), :messages)
+    end
+
+    test "with store/3 and a tar, as with a zip", %{photo: photo} do
+      test = self()
+      entries = [{"notes.txt", @text}, {"photos/harbour.jpg", {:stored, photo.key}}]
+
+      assert {:ok, _file} =
+               Archive.store(entries, "exports/told.tar",
+                 adapter: Memory,
+                 format: :tar,
+                 on_entry: &send(test, {:entry, &1})
+               )
+
+      assert_received {:entry, "notes.txt"}
+      assert_received {:entry, "photos/harbour.jpg"}
+    end
+
+    test "is not called for size/2", %{photo: photo} do
+      entries = [{"photos/harbour.jpg", {:stored, photo.key}}]
+
+      assert {:ok, _bytes} =
+               Archive.size(entries,
+                 adapter: Memory,
+                 compression: :none,
+                 on_entry: fn _ -> flunk() end
+               )
+    end
+  end
+
   # A store that tells the test what each stream it opens is told.
   defmodule Told do
     @moduledoc false

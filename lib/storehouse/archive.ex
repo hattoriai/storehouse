@@ -147,8 +147,13 @@ defmodule Storehouse.Archive do
   `ArgumentError` when a file is not the size it was.
 
   Takes `:adapter`, `:format`, `:compression`, `:password` (with a format
-  that encrypts), `:chunk_bytes` (as for `Storehouse.stream/2`) and
-  `:modified_at`, the time each file is dated (the default is now).
+  that encrypts), `:chunk_bytes` (as for `Storehouse.stream/2`),
+  `:modified_at`, the time each file is dated (the default is now), and
+  `:on_entry`, a function called with each entry's name once its bytes are
+  in the archive, in the entries' order: to tell a person how far an
+  export is ("12 of 40 stories"). It runs in the process that takes the
+  stream, and is not kept by `store_later/3`, whose job can keep no
+  function.
   """
   @spec stream([entry()], keyword()) :: {:ok, Enumerable.t()} | {:error, term()}
   def stream(entries, opts \\ []) do
@@ -455,10 +460,28 @@ defmodule Storehouse.Archive do
         {:ok, error}, _acc -> {:halt, error}
       end)
       |> then(fn
-        {:ok, entries} -> {:ok, Enum.reverse(entries)}
+        {:ok, entries} -> {:ok, entries |> Enum.reverse() |> told(opts[:on_entry])}
         error -> error
       end)
     end
+  end
+
+  # Each entry's bytes, then the app's `:on_entry` with its name: once the
+  # format has taken them all, whatever the format.
+  defp told(entries, nil), do: entries
+
+  defp told(entries, on_entry) when is_function(on_entry, 1) do
+    Enum.map(entries, fn %Entry{name: name, data: data} = entry ->
+      %{
+        entry
+        | data: fn -> Stream.concat(data.(), Stream.flat_map([name], &tell(on_entry, &1))) end
+      }
+    end)
+  end
+
+  defp tell(on_entry, name) do
+    on_entry.(name)
+    []
   end
 
   defp entry({name, {:stored, key}}, adapter, compression, opts) do
