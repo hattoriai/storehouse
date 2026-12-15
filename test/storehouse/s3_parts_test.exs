@@ -24,6 +24,40 @@ defmodule Storehouse.S3PartsTest do
     end
   end
 
+  describe "stream_open/3" do
+    @config [
+      bucket: "b",
+      region: "us-east-1",
+      endpoint: "https://s3.test",
+      access_key_id: "k",
+      secret_access_key: "s"
+    ]
+
+    test "the store's part size, with no size known" do
+      assert {:ok, %{part_size: part}} = S3.stream_open(@config, "a.zip", %{})
+      assert part == 8 * @mib
+    end
+
+    test "larger parts for a size, or the most it can be, past 10,000 of them" do
+      assert {:ok, %{part_size: part}} = S3.stream_open(@config, "a.zip", %{bytes: 500 * @gib})
+      assert part == 52 * @mib
+
+      assert {:ok, %{part_size: part}} =
+               S3.stream_open(@config, "a.zip", %{max_bytes: 500 * @gib})
+
+      assert part == 52 * @mib
+
+      assert {:ok, %{part_size: part}} = S3.stream_open(@config, "a.zip", %{bytes: 30 * @mib})
+      assert part == 8 * @mib
+    end
+
+    test "never under 5 MiB, S3's least" do
+      config = Keyword.put(@config, :part_size, @mib)
+      assert {:ok, %{part_size: part}} = S3.stream_open(config, "a.zip", %{bytes: 30 * @mib})
+      assert part == 5 * @mib
+    end
+  end
+
   describe "part_size/2" do
     test "the store's part size, for a file of up to 10,000 parts" do
       assert S3.part_size(8 * @mib, 200 * @mib) == 8 * @mib

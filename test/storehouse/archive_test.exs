@@ -349,6 +349,59 @@ defmodule Storehouse.ArchiveTest do
     end
   end
 
+  # A store that tells the test what each stream it opens is told.
+  defmodule Told do
+    @moduledoc false
+    def stream_open(key, meta) do
+      send(Process.get(:told), {:stream_open, key, meta})
+      Memory.stream_open(key, meta)
+    end
+
+    defdelegate stream_write(stream, data), to: Memory
+    defdelegate stream_close(stream), to: Memory
+    defdelegate stream_abort(stream), to: Memory
+    defdelegate head(key), to: Memory
+    defdelegate read_range(key, first, last), to: Memory
+    defdelegate stream(key, opts), to: Memory
+    defdelegate delete(key), to: Memory
+    defdelegate put(key, path, meta), to: Memory
+    defdelegate url(key), to: Memory
+  end
+
+  describe "store/3, the size it tells the store" do
+    setup do
+      Process.put(:told, self())
+      :ok
+    end
+
+    test "exact when nothing is compressed, for a store that sizes its parts", %{photo: photo} do
+      entries = [{"photos/harbour.jpg", {:stored, photo.key}}]
+      {:ok, exact} = Archive.size(entries, adapter: Memory, compression: :none)
+
+      assert {:ok, _file} =
+               Archive.store(entries, "exports/a.zip", adapter: Told, compression: :none)
+
+      assert_received {:stream_open, "exports/a.zip",
+                       %{max_bytes: ^exact, content_type: "application/zip"}}
+    end
+
+    test "the most it can be, with an eighth more, when files are compressed", %{photo: photo} do
+      entries = [{"notes.txt", @text}, {"photos/harbour.jpg", {:stored, photo.key}}]
+      {:about, about} = Archive.size(entries, adapter: Memory)
+      bound = about + div(about, 8)
+
+      assert {:ok, _file} = Archive.store(entries, "exports/b.zip", adapter: Told)
+      assert_received {:stream_open, "exports/b.zip", %{max_bytes: ^bound}}
+    end
+
+    test "nothing, with an entry of unknown size" do
+      entries = [{"notes.txt", {:stream, [@text]}}]
+
+      assert {:ok, _file} = Archive.store(entries, "exports/c.zip", adapter: Told)
+      assert_received {:stream_open, "exports/c.zip", %{max_bytes: nil}}
+    end
+  end
+
   describe "store/3" do
     test "into the store as it is made: a Storehouse.File, its checksum, and telemetry", %{
       photo: photo
