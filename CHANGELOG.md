@@ -7,6 +7,12 @@ and Storehouse follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+`Storehouse.Archive` tells the app each entry as it goes in
+(`:on_entry`), and a stream into S3 of any size fits its 10,000 parts.
+Nothing in an app's code has to change.
+
 ### Added
 
 - **`Storehouse.Archive`'s `:on_entry`.** `stream/2` and `store/3` call
